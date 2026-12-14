@@ -404,7 +404,7 @@ public class PhoneScreen extends Screen {
             Places.Spot spot = spots.get(scroll + row);
             int y = top + 146 + row * 23;
             round(g, left + 8, y, W - 16, 21, 0xC0141022);
-            g.text(font, spot.name(), left + 13, y + 2, WHITE, false);
+            g.text(font, font.plainSubstrByWidth(spot.name(), W - 78), left + 13, y + 2, WHITE, false);
             String where;
             if (spot.dimension().equals(dimensionName())) {
                 double dx = spot.x() + 0.5 - player.getX();
@@ -413,8 +413,16 @@ public class PhoneScreen extends Screen {
             } else {
                 where = "In " + spot.dimension();
             }
-            g.text(font, font.plainSubstrByWidth(where, W - 48), left + 13, y + 11, GREY, false);
-            small(g, left + W - 28, y + 2, 16, "x", RED, () -> Places.remove(spot));
+            g.text(font, font.plainSubstrByWidth(where, W - 28), left + 13, y + 11, GREY, false);
+            small(g, left + W - 28, y + 2, 16, "x", RED, () -> {
+                if (Waypoint.target() != null && Waypoint.target().name().equals(spot.name())) Waypoint.clear();
+                Places.remove(spot);
+            });
+            boolean going = Waypoint.target() != null && Waypoint.target().name().equals(spot.name());
+            small(g, left + W - 56, y + 2, 26, going ? "Stop" : "Go", going ? SLATE : accent(), () -> {
+                if (going) Waypoint.clear();
+                else Waypoint.set(spot);
+            });
         }
     }
 

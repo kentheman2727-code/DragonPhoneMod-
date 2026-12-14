@@ -35,6 +35,7 @@ public final class Held {
 
     public static void draw(GuiGraphicsExtractor g) {
         Minecraft client = Minecraft.getInstance();
+        Waypoint.draw(g);
         if (client.player == null || (phone != null && client.gui.screen() == phone)) return;
         if (!out) {
             slot(g);
