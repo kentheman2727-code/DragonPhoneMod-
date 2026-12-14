@@ -49,7 +49,8 @@ public final class Held {
 
         updateSway(client);
         float breathe = (float) Math.sin(System.currentTimeMillis() / 900.0) * 1.2f;
-        phone().drawInHand(g, x + swayX * scale, y + (swayY + bob + breathe) * scale, scale, tilt);
+        // the phone rests at a slight angle, like it is held in a hand
+        phone().drawInHand(g, x + swayX * scale, y + (swayY + bob + breathe) * scale, scale, tilt - 5f);
     }
 
     /** The phone lags a little behind your view and leans into turns, so it feels held. */

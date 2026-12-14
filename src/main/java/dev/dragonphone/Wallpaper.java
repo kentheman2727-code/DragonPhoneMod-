@@ -8,7 +8,7 @@ import java.nio.file.Path;
 
 /** Which of the five phone backgrounds is picked, saved in the config folder. */
 public final class Wallpaper {
-    public static final String[] FILES = {"phone", "phone1", "phone2", "phone3", "phone4"};
+    public static final String[] FILES = {"winter", "phone", "phone1", "phone2", "phone3", "phone4"};
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("dragonphone_wallpaper.txt");
     public static int chosen;
 

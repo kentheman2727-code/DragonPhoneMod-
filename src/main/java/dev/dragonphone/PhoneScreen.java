@@ -245,7 +245,29 @@ public class PhoneScreen extends Screen {
         });
     }
 
+    /** Snowflakes drifting down and a string of lights along the top, when holiday decorations are on. */
+    private void holidayDecorations(GuiGraphicsExtractor g) {
+        double now = System.currentTimeMillis() / 1000.0;
+        for (int i = 0; i < 30; i++) {
+            double speed = 8 + (i * 7) % 11;
+            double y = (now * speed + i * 37) % 230;
+            double x = (i * 53) % 126 + Math.sin(now * 0.8 + i) * 3 + 2;
+            int px = left + (int) x;
+            int py = top + (int) y;
+            if (py > top + 176) continue;
+            g.fill(px, py, px + 1 + i % 2, py + 1 + i % 2, 0xCCFFFFFF);
+        }
+        int[] colours = {0xFFFF5A5A, 0xFFFFD23C, 0xFF5AB4FF, 0xFF6CE07A};
+        for (int i = 0; i < 9; i++) {
+            int x = 8 + i * 14;
+            int y = 14 + (int) Math.round(Math.sin(i / 8.0 * Math.PI) * 3);
+            boolean lit = ((int) (now * 2) + i) % 3 != 0;
+            g.fill(left + x, top + y, left + x + 3, top + y + 4, lit ? colours[i % 4] : 0xFF404860);
+        }
+    }
+
     private void drawHome(GuiGraphicsExtractor g) {
+        if (Prefs.holiday) holidayDecorations(g);
         bigClock(g, timeText(), left + 12, top + 24);
         g.text(font, LocalDate.now().format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.ENGLISH)), left + 14, top + 48, 0xFFD0D0DC, false);
         if (!Prefs.clock24) {
@@ -270,19 +292,19 @@ public class PhoneScreen extends Screen {
         }
 
         // the dock keeps the everyday apps in reach
-        round(g, left + 8, top + 184, W - 16, 32, 0x80B4B4C8);
-        app(g, "call", 12, 189, 22, () -> open(Page.PEOPLE));
-        app(g, "msg", 40, 189, 22, () -> open(Page.PEOPLE));
-        app(g, "camera", 68, 189, 22, () -> {
+        round(g, left + 5, top + 176, W - 10, 44, 0x70101830);
+        icon(g, "call", "Phone", 9, 180, () -> open(Page.PEOPLE));
+        icon(g, "msg", "Messages", 38, 180, () -> open(Page.PEOPLE));
+        icon(g, "camera", "Camera", 68, 180, () -> {
             Held.out = false;
             onClose();
             PhoneClient.photoIn = 5;
         });
-        app(g, "photos", 96, 189, 22, () -> Util.getPlatform().openFile(new File(minecraft.gameDirectory, "screenshots")));
+        icon(g, "photos", "Gallery", 97, 180, () -> Util.getPlatform().openFile(new File(minecraft.gameDirectory, "screenshots")));
         int unread = PhoneClient.UNREAD.values().stream().mapToInt(Integer::intValue).sum();
         if (unread > 0) {
-            round(g, left + 54, top + 186, 11, 11, RED);
-            g.centeredText(font, String.valueOf(Math.min(unread, 9)), left + 59, top + 188, WHITE);
+            round(g, left + 53, top + 178, 11, 11, RED);
+            g.centeredText(font, String.valueOf(Math.min(unread, 9)), left + 58, top + 180, WHITE);
         }
     }
 
@@ -1126,8 +1148,9 @@ public class PhoneScreen extends Screen {
                 g.text(font, "Accent color", left + 10, top + 42, GREY, false);
                 for (int i = 0; i < Prefs.ACCENTS.length; i++) accentSwatch(g, i, left + 14 + i % 4 * 28, top + 54 + i / 4 * 26, 20);
                 g.text(font, "Wallpaper", left + 10, top + 110, GREY, false);
-                for (int i = 0; i < Wallpaper.FILES.length; i++) wallpaperThumb(g, i, left + 8 + i * 23, top + 122, 21);
-                toggle(g, 170, "24-hour clock", Prefs.clock24, () -> Prefs.clock24 = !Prefs.clock24);
+                for (int i = 0; i < Wallpaper.FILES.length; i++) wallpaperThumb(g, i, left + 8 + i * 20, top + 122, 18);
+                toggle(g, 160, "24-hour clock", Prefs.clock24, () -> Prefs.clock24 = !Prefs.clock24);
+                toggle(g, 184, "Holiday lights", Prefs.holiday, () -> Prefs.holiday = !Prefs.holiday);
             }
             case 2 -> {
                 g.text(font, "Sounds", left + 30, top + 21, WHITE, false);
@@ -1201,7 +1224,7 @@ public class PhoneScreen extends Screen {
             case 2 -> {
                 heading(g, "Wallpaper", 40);
                 for (int i = 0; i < Wallpaper.FILES.length; i++) {
-                    wallpaperThumb(g, i, left + (i < 3 ? 10 + i * 39 : 29 + (i - 3) * 39), top + (i < 3 ? 58 : 120), 32);
+                    wallpaperThumb(g, i, left + 10 + i % 3 * 39, top + (i < 3 ? 58 : 120), 32);
                 }
             }
             case 3 -> {

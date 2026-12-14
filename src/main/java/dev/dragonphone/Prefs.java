@@ -20,6 +20,7 @@ public final class Prefs {
     public static boolean clock24 = true;
     /** Show a banner at the top of the screen for messages and calls. */
     public static boolean banners = true;
+    public static boolean holiday = true;
     public static boolean messageSound = true;
     /** Volume of the phone's own sounds and music, 0 to 100. */
     public static int volume = 100;
@@ -49,6 +50,7 @@ public final class Prefs {
         accent = Math.floorMod(number(values, "accent", 0), ACCENTS.length);
         clock24 = Boolean.parseBoolean(values.getProperty("clock24", "true"));
         banners = Boolean.parseBoolean(values.getProperty("banners", "true"));
+        holiday = Boolean.parseBoolean(values.getProperty("holiday", "true"));
         messageSound = Boolean.parseBoolean(values.getProperty("messageSound", "true"));
         volume = Math.max(0, Math.min(100, number(values, "volume", 100)));
         PhoneClient.sounds = Boolean.parseBoolean(values.getProperty("sounds", "true"));
@@ -61,6 +63,7 @@ public final class Prefs {
         values.setProperty("accent", Integer.toString(accent));
         values.setProperty("clock24", Boolean.toString(clock24));
         values.setProperty("banners", Boolean.toString(banners));
+        values.setProperty("holiday", Boolean.toString(holiday));
         values.setProperty("messageSound", Boolean.toString(messageSound));
         values.setProperty("volume", Integer.toString(volume));
         values.setProperty("sounds", Boolean.toString(PhoneClient.sounds));
