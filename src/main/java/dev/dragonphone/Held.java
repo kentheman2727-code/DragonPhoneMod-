@@ -4,6 +4,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
 
 /** The phone while you keep playing: in your hand on the right, or waiting in its hotbar slot. */
 public final class Held {
@@ -11,6 +12,9 @@ public final class Held {
     private static PhoneScreen phone;
     public static boolean out;
     private static long since;
+    // sway: how far the phone has drifted and leaned, eased toward where the camera is turning
+    private static float lastYaw, lastPitch, lastX, lastZ, swayX, swayY, tilt, bob, bobPhase;
+    private static boolean swayReady;
 
     public static PhoneScreen phone() {
         if (phone == null) phone = new PhoneScreen();
@@ -23,6 +27,8 @@ public final class Held {
     }
 
     public static void reset() {
+        swayReady = false;
+        swayX = swayY = tilt = bob = 0;
         out = false;
         phone = null;
     }
@@ -41,7 +47,37 @@ public final class Held {
         float x = width - 130 * scale - width * 0.13f;
         float y = height - 230 * scale - height * 0.07f + rise * rise * height;
 
-        phone().drawInHand(g, x, y, scale);
+        updateSway(client);
+        float breathe = (float) Math.sin(System.currentTimeMillis() / 900.0) * 1.2f;
+        phone().drawInHand(g, x + swayX * scale, y + (swayY + bob + breathe) * scale, scale, tilt);
+    }
+
+    /** The phone lags a little behind your view and leans into turns, so it feels held. */
+    private static void updateSway(Minecraft client) {
+        var player = client.player;
+        float yaw = player.getYRot();
+        float pitch = player.getXRot();
+        double dx = player.getX() - lastX;
+        double dz = player.getZ() - lastZ;
+        float walked = (float) Math.sqrt(dx * dx + dz * dz);
+        float turnX = swayReady ? Mth.wrapDegrees(yaw - lastYaw) : 0;
+        float turnY = swayReady ? pitch - lastPitch : 0;
+        swayReady = true;
+        lastYaw = yaw;
+        lastPitch = pitch;
+        lastX = player.getX();
+        lastZ = player.getZ();
+
+        // turning right pushes the phone left, looking up pushes it down
+        float wantX = Mth.clamp(-turnX * 1.5f, -14f, 14f);
+        float wantY = Mth.clamp(-turnY * 1.5f, -10f, 10f);
+        swayX += (wantX - swayX) * 0.18f;
+        swayY += (wantY - swayY) * 0.18f;
+        tilt += (Mth.clamp(turnX * 0.9f, -9f, 9f) - tilt) * 0.15f;
+
+        bobPhase += walked * 9f;
+        float wantBob = Mth.clamp(walked * 40f, 0f, 1f) * (float) Math.sin(bobPhase) * 2.5f;
+        bob += (wantBob - bob) * 0.3f;
     }
 
     /** A slot to the right of the hotbar, like the off hand slot on the left. */

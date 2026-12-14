@@ -57,6 +57,7 @@ public class PhoneClient implements ClientModInitializer {
     public void onInitializeClient() {
         Contacts.load();
         Wallpaper.load();
+        Prefs.load();
         openKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.dragonphone.phone", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UP, KeyMapping.Category.MISC));
 
@@ -153,7 +154,7 @@ public class PhoneClient implements ClientModInitializer {
                 chat(other).add(new Message(false, packet.text()));
                 UNREAD.merge(other, 1, Integer::sum);
                 popup("New message from " + other);
-                play(SoundEvents.NOTE_BLOCK_CHIME.value());
+                if (Prefs.messageSound) play(SoundEvents.NOTE_BLOCK_CHIME.value());
             }
             case "sent" -> {
                 // photo pieces get one bubble of their own once they have all gone
@@ -194,10 +195,20 @@ public class PhoneClient implements ClientModInitializer {
         notice = text;
         noticeUntil = System.currentTimeMillis() + 4000;
         Minecraft client = Minecraft.getInstance();
-        if (client.player != null) client.player.sendOverlayMessage(Component.literal(text));
+        if (client.player != null && Prefs.banners) client.player.sendOverlayMessage(Component.literal(text));
+    }
+
+    /** The name of the key that takes the phone out, like "Up Arrow". */
+    static String openKeyName() {
+        return openKey.getTranslatedKeyMessage().getString();
+    }
+
+    /** The name of the key that puts the phone away. */
+    static String awayKeyName() {
+        return awayKey.getTranslatedKeyMessage().getString();
     }
 
     private static void play(SoundEvent sound) {
-        if (sounds) Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(sound, 1.0f));
+        if (sounds) Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(sound, 1.0f, Prefs.volume / 100f));
     }
 }
