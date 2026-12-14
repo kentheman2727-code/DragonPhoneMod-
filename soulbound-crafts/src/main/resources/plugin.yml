@@ -1,0 +1,10 @@
+name: SoulboundCrafts
+version: 1.0.0
+main: dev.soulboundcrafts.CraftsPlugin
+api-version: '1.21.11'
+description: Craft an Ability Core for each Soulbound ability, then sneak and right-click to bind it.
+depend: [SoulboundAbilities]
+commands:
+  cores:
+    description: Show how to craft each Ability Core
+    usage: /cores
