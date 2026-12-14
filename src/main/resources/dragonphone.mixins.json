@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "dev.dragonphone.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["HandMixin"],
+  "injectors": {"defaultRequire": 0}
+}

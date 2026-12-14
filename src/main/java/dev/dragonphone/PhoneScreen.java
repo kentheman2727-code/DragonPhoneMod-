@@ -1,0 +1,1110 @@
+package dev.dragonphone;
+
+import dev.dragonphone.PhoneClient.CallState;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.PlayerFaceExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.item.component.ResolvableProfile;
+import net.minecraft.util.Util;
+import org.lwjgl.glfw.GLFW;
+
+import net.fabricmc.loader.api.FabricLoader;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Random;
+import java.time.LocalDate;
+import java.util.Locale;
+
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+
+public class PhoneScreen extends Screen {
+    private static final int W = 130;
+    private static final int H = 230;
+    private static final int WHITE = 0xFFFFFFFF;
+    private static final int GREY = 0xFFA096BE;
+    private static final int PURPLE = 0xFF703EDC;
+    private static final int GREEN = 0xFF2EAA5A;
+    private static final int BLUE = 0xFF288CD2;
+    private static final int ORANGE = 0xFFD7822D;
+    private static final int SLATE = 0xFF686478;
+    private static final int RED = 0xFFD23C46;
+
+    private enum Page {HOME, PEOPLE, CHAT, SETTINGS, CLOCK, COMPASS, LOCK, PICKER, VIEW, GAME, DASH, STORE, SNAKE, HOP}
+
+    private record Button(int x, int y, int w, int h, Runnable action) {
+    }
+
+    private final List<Button> buttons = new ArrayList<>();
+    private Page page = Page.LOCK;
+    private final long openedAt = System.currentTimeMillis();
+    /** True while it is drawn in your hand rather than open. */
+    private boolean inHand;
+    private float handX;
+    private float handY;
+    private float handScale;
+    private String chatWith = "";
+    private EditBox input;
+    private Identifier viewing;
+    private int scroll;
+    private int left;
+    private int top;
+
+    public PhoneScreen() {
+        super(Component.literal("Phone"));
+    }
+
+    @Override
+    protected void init() {
+        inHand = false;
+        left = (width - W) / 2;
+        top = (height - H) / 2;
+        input = null;
+        if (wantsInput()) {
+            input = new EditBox(font, left + 10, top + H - 30, page == Page.CHAT ? W - 40 : W - 20, 16, Component.literal("Type here"));
+            input.setMaxLength(page == Page.CHAT ? 200 : 17);
+            input.setHint(Component.literal(page == Page.CHAT ? "Message" : "Add a name"));
+            addRenderableWidget(input);
+        }
+    }
+
+    private boolean wantsInput() {
+        return page == Page.CHAT && !callShowing() || page == Page.PEOPLE && PhoneClient.callState == CallState.NONE;
+    }
+
+    @Override
+    public boolean isPauseScreen() {
+        return false;
+    }
+
+    private void open(Page next) {
+        dash.release();
+        page = next;
+        scroll = 0;
+        rebuildWidgets();
+    }
+
+    /** Draws the phone itself from its picture, at double size. */
+    @Override
+    public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+        float left1 = 1 - Math.min(1f, (System.currentTimeMillis() - openedAt) / 250f);
+        int rest = (height - H) / 2;
+        top = rest + (int) (left1 * left1 * (height - rest));
+        g.fill(left - 2, top + 48, left, top + 62, 0xFF6E707C);
+        g.fill(left - 2, top + 70, left, top + 94, 0xFF6E707C);
+        g.fill(left + W + 2, top + 66, left + W + 5, top + 100, 0xFF6E707C);
+        drawBody(g);
+    }
+
+    boolean typing() {
+        return input != null && getFocused() == input;
+    }
+
+    private void drawBody(GuiGraphicsExtractor g) {
+        // a smooth edge behind the phone gives it some thickness
+        g.pose().pushMatrix();
+        g.pose().translate(left + 3, top + 1);
+        g.pose().scale(1 / 3f, 1 / 3f);
+        g.blit(RenderPipelines.GUI_TEXTURED, art(seeThrough() ? "side_ring" : "side"), 0, 0, 0, 0, 390, 690, 390, 690);
+        g.pose().popMatrix();
+        g.pose().pushMatrix();
+        g.pose().translate(left, top);
+        g.pose().scale(1 / 3f, 1 / 3f);
+        g.blit(RenderPipelines.GUI_TEXTURED, art(seeThrough() ? "frame" : Wallpaper.FILES[Wallpaper.chosen]), 0, 0, 0, 0, 390, 690, 390, 690);
+        g.pose().popMatrix();
+    }
+
+    private static Identifier art(String name) {
+        return Identifier.fromNamespaceAndPath("dragonphone", "textures/gui/" + name + ".png");
+    }
+
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+        hoverX = mouseX - left;
+        hoverY = mouseY - top;
+        buttons.clear();
+        String time = LocalTime.now().format(DateTimeFormatter.ofPattern("H:mm"));
+        g.text(font, time, left + 10, top + 8, WHITE, false);
+        // pill in the middle, green with a timer while on a call
+        boolean onCall = PhoneClient.callState == CallState.ACTIVE;
+        round(g, left + 41, top + 5, 46, 13, onCall ? GREEN : 0xFF050507);
+        if (onCall) {
+            long seconds = (System.currentTimeMillis() - PhoneClient.callStart) / 1000;
+            g.centeredText(font, String.format("%d:%02d", seconds / 60, seconds % 60), left + 64, top + 8, WHITE);
+        }
+        for (int i = 0; i < 4; i++) {
+            g.fill(left + 91 + i * 3, top + 13 - i * 2, left + 93 + i * 3, top + 15, WHITE);
+        }
+        g.fill(left + 106, top + 8, left + 119, top + 15, WHITE);
+        g.fill(left + 119, top + 10, left + 121, top + 13, WHITE);
+
+        if (callShowing()) {
+            drawCall(g);
+        } else {
+            switch (page) {
+                case LOCK -> drawLock(g);
+                case HOME -> drawHome(g);
+                case CLOCK -> drawClock(g);
+                case COMPASS -> drawCompass(g);
+                case PEOPLE -> drawPeople(g);
+                case CHAT -> drawChat(g);
+                case PICKER -> drawPicker(g);
+                case VIEW -> drawView(g);
+                case GAME -> drawGame(g);
+                case DASH -> drawDash(g);
+                case STORE -> drawStore(g);
+                case SNAKE -> drawSnake(g);
+                case HOP -> drawHop(g);
+                case SETTINGS -> drawSettings(g);
+            }
+        }
+
+        if (System.currentTimeMillis() < PhoneClient.noticeUntil) {
+            round(g, left + 8, top + 58, W - 16, 24, 0xF0141022);
+            g.centeredText(font, font.plainSubstrByWidth(PhoneClient.notice, W - 22), left + W / 2, top + 66, WHITE);
+        }
+
+        // home bar
+        g.fill(left + 45, top + H - 7, left + W - 45, top + H - 5, 0xFFC8C4DC);
+        if (page != Page.LOCK) button(left + 35, top + H - 12, 60, 12, () -> open(Page.HOME));
+        if (!inHand) super.extractRenderState(g, mouseX, mouseY, delta);
+    }
+
+    private static final int[][] HOME_SLOTS = {{9, 97}, {38, 97}, {68, 97}, {97, 97}, {9, 133}, {38, 133}, {68, 133}, {97, 133}};
+
+    private static Page pageOf(String game) {
+        return switch (game) {
+            case "gemgrid" -> Page.GAME;
+            case "cubedash" -> Page.DASH;
+            case "snake" -> Page.SNAKE;
+            default -> Page.HOP;
+        };
+    }
+
+    private void drawHome(GuiGraphicsExtractor g) {
+        icon(g, "call", "Phone", 9, 25, () -> open(Page.PEOPLE));
+        icon(g, "person", "Contacts", 38, 25, () -> open(Page.PEOPLE));
+        icon(g, "clock", "Clock", 68, 25, () -> open(Page.CLOCK));
+        icon(g, "compass", "Compass", 97, 25, () -> open(Page.COMPASS));
+        icon(g, "video", "Video", 68, 61, () -> open(Page.PEOPLE));
+        icon(g, "store", "App Store", 97, 61, () -> open(Page.STORE));
+        // games you have installed from the App Store, in the order you got them
+        int slot = 0;
+        for (Apps.Game game : Apps.installedGames()) {
+            if (slot >= HOME_SLOTS.length) break;
+            int[] at = HOME_SLOTS[slot++];
+            icon(g, game.icon(), game.name(), at[0], at[1], () -> open(pageOf(game.id())));
+        }
+        icon(g, "camera", "Camera", 9, 61, () -> {
+            Held.out = false;
+            onClose();
+            PhoneClient.photoIn = 5;
+        });
+        icon(g, "photos", "Photos", 38, 61,
+                () -> Util.getPlatform().openFile(new File(minecraft.gameDirectory, "screenshots")));
+
+        round(g, left + 39, top + 166, 52, 14, 0xA0101014);
+        g.centeredText(font, "Search", left + W / 2, top + 169, 0xFFD0D0DC);
+        button(left + 39, top + 166, 52, 14, () -> open(Page.PEOPLE));
+
+        round(g, left + 8, top + 184, W - 16, 32, 0x80B4B4C8);
+        app(g, "walls", 17, 188, 24, () -> open(Page.SETTINGS));
+        app(g, "gear", 53, 188, 24, () -> open(Page.SETTINGS));
+        app(g, "msg", 89, 188, 24, () -> open(Page.PEOPLE));
+        int unread = PhoneClient.UNREAD.values().stream().mapToInt(Integer::intValue).sum();
+        if (unread > 0) {
+            round(g, left + 107, top + 184, 11, 11, RED);
+            g.centeredText(font, String.valueOf(Math.min(unread, 9)), left + 113, top + 186, WHITE);
+        }
+    }
+
+    /** An app with its name under it in small letters. */
+    private void icon(GuiGraphicsExtractor g, String texture, String label, int x, int y, Runnable action) {
+        app(g, texture, x, y, 24, action);
+        g.pose().pushMatrix();
+        g.pose().translate(left + x + 12, top + y + 26);
+        g.pose().scale(0.6f, 0.6f);
+        g.centeredText(font, label, 0, 0, WHITE);
+        g.pose().popMatrix();
+    }
+
+    /** Draws the phone small and out of the way while you keep playing. */
+    void drawInHand(GuiGraphicsExtractor g, float x, float y, float scale) {
+        inHand = true;
+        handX = x;
+        handY = y;
+        handScale = scale;
+        left = 0;
+        top = 0;
+        g.pose().pushMatrix();
+        g.pose().translate(x, y);
+        g.pose().scale(scale, scale);
+        drawBody(g);
+        extractRenderState(g, -1, -1, 0);
+        g.pose().popMatrix();
+        inHand = false;
+    }
+
+    private void drawLock(GuiGraphicsExtractor g) {
+        String date = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.ENGLISH));
+        g.centeredText(font, date, left + W / 2, top + 38, WHITE);
+        bigClock(g, LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm")), left + 29, top + 54);
+        int unread = PhoneClient.UNREAD.values().stream().mapToInt(Integer::intValue).sum();
+        if (unread > 0) {
+            round(g, left + 14, top + 92, W - 28, 20, 0xC0141022);
+            g.centeredText(font, unread + (unread == 1 ? " new message" : " new messages"), left + W / 2, top + 98, WHITE);
+        }
+        g.centeredText(font, inHand ? "Up arrow to use" : "Click to unlock", left + W / 2, top + H - 26, 0xFFD0D0DC);
+        button(left, top, W, H, () -> open(Page.HOME));
+    }
+
+    private void drawClock(GuiGraphicsExtractor g) {
+        g.centeredText(font, "Your time", left + W / 2, top + 50, GREY);
+        bigClock(g, LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm")), left + 29, top + 66);
+    }
+
+    private void drawCompass(GuiGraphicsExtractor g) {
+        var player = minecraft.player;
+        var pos = player.blockPosition();
+        round(g, left + 14, top + 50, W - 28, 90, 0xE0141022);
+        g.centeredText(font, "Facing " + player.getDirection().getName(), left + W / 2, top + 62, WHITE);
+        g.centeredText(font, "X: " + pos.getX(), left + W / 2, top + 86, WHITE);
+        g.centeredText(font, "Y: " + pos.getY(), left + W / 2, top + 100, WHITE);
+        g.centeredText(font, "Z: " + pos.getZ(), left + W / 2, top + 114, WHITE);
+    }
+
+    private void bigClock(GuiGraphicsExtractor g, String time, int x, int y) {
+        String[] digits = {"111101101101111", "010110010010111", "111001111100111", "111001111001111",
+                "101101111001001", "111100111001111", "111100111101111", "111001001001001",
+                "111101111101111", "111101111001111"};
+        for (char c : time.toCharArray()) {
+            if (c == ':') {
+                g.fill(x, y + 4, x + 4, y + 8, WHITE);
+                g.fill(x, y + 12, x + 4, y + 16, WHITE);
+                x += 8;
+                continue;
+            }
+            String shape = digits[Character.digit(c, 10)];
+            for (int i = 0; i < 15; i++) {
+                if (shape.charAt(i) == '1') {
+                    g.fill(x + i % 3 * 4, y + i / 3 * 4, x + i % 3 * 4 + 4, y + i / 3 * 4 + 4, WHITE);
+                }
+            }
+            x += 16;
+        }
+    }
+
+    private void app(GuiGraphicsExtractor g, String icon, int x, int y, int size, Runnable action) {
+        g.pose().pushMatrix();
+        g.pose().translate(left + x, top + y);
+        g.pose().scale(size / 96f, size / 96f);
+        g.blit(RenderPipelines.GUI_TEXTURED, art(icon), 0, 0, 0, 0, 96, 96, 96, 96);
+        g.pose().popMatrix();
+        button(left + x, top + y, size, size, action);
+    }
+
+    private void drawPeople(GuiGraphicsExtractor g) {
+        g.text(font, "Chats", left + 10, top + 22, WHITE, false);
+        String me = minecraft.player.getScoreboardName();
+        // added names first come from the contact list, then anyone else online or who texted
+        Set<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        names.addAll(Contacts.NAMES);
+        PhoneClient.CHATS.forEach((name, chat) -> {
+            if (!chat.isEmpty()) names.add(name);
+        });
+        for (PlayerInfo info : minecraft.getConnection().getOnlinePlayers()) {
+            names.add(info.getProfile().name());
+        }
+        names.remove(me);
+        List<String> people = new ArrayList<>(names);
+        if (people.isEmpty()) {
+            g.centeredText(font, "Add a friend below", left + W / 2, top + 90, GREY);
+        }
+        scroll = Math.max(0, Math.min(scroll, people.size() - 6));
+        int y = top + 34;
+        for (int i = scroll; i < people.size() && i < scroll + 6; i++) {
+            String name = people.get(i);
+            PlayerInfo info = minecraft.getConnection().getPlayerInfo(name);
+            round(g, left + 6, y, W - 12, 24, 0xE0141022);
+            face(g, name, left + 10, y + 4, 16);
+            int unread = PhoneClient.UNREAD.getOrDefault(name, 0);
+            int colour = unread > 0 ? 0xFFFFD25A : info != null ? WHITE : GREY;
+            // shrink long names so the whole thing fits
+            float fit = Math.min(1f, 36f / font.width(name));
+            g.pose().pushMatrix();
+            g.pose().translate(left + 29, y + 12 - 4 * fit);
+            g.pose().scale(fit, fit);
+            g.text(font, name, 0, 0, colour, false);
+            g.pose().popMatrix();
+            small(g, left + 68, y + 4, 16, "C", GREEN, () -> {
+                chatWith = name;
+                open(Page.CHAT);
+            });
+            if (info != null) {
+                app(g, "call", 86, y - top + 4, 16, () -> PhoneClient.send("call", name, ""));
+                app(g, "video", 104, y - top + 4, 16, () -> PhoneClient.send("call", name, "video"));
+            } else {
+                small(g, left + 104, y + 4, 16, "x", SLATE, () -> {
+                    // forget the contact and its chat, so the row really goes away
+                    Contacts.NAMES.removeIf(name::equalsIgnoreCase);
+                    PhoneClient.CHATS.keySet().removeIf(name::equalsIgnoreCase);
+                    PhoneClient.UNREAD.keySet().removeIf(name::equalsIgnoreCase);
+                    Contacts.save();
+                });
+            }
+            y += 26;
+        }
+    }
+
+    private void picture(GuiGraphicsExtractor g, Identifier id, int x, int y, int w, int h) {
+        g.blit(RenderPipelines.GUI_TEXTURED, id, x, y, 0, 0, w, h, w, h);
+    }
+
+    private void drawPicker(GuiGraphicsExtractor g) {
+        small(g, left + 6, top + 21, 16, "<", SLATE, () -> open(Page.CHAT));
+        g.text(font, "Send a photo", left + 28, top + 25, WHITE, false);
+        if (Pictures.RECENT.isEmpty()) {
+            g.centeredText(font, "No photos yet", left + W / 2, top + 90, WHITE);
+            g.centeredText(font, "Use the Camera app", left + W / 2, top + 104, GREY);
+        }
+        int i = 0;
+        for (var entry : Pictures.RECENT.entrySet()) {
+            int x = left + 9 + i % 2 * 58;
+            int y = top + 46 + i / 2 * 40;
+            g.fill(x, y, x + 54, y + 32, 0xC0141022);
+            if (entry.getValue() != null) {
+                picture(g, entry.getValue(), x + 1, y + 1, 52, 30);
+                button(x, y, 54, 32, () -> {
+                    Pictures.send(chatWith, entry.getKey());
+                    open(Page.CHAT);
+                });
+            }
+            i++;
+        }
+    }
+
+    private void drawView(GuiGraphicsExtractor g) {
+        small(g, left + 6, top + 21, 16, "<", SLATE, () -> open(Page.CHAT));
+        picture(g, viewing, left + 7, top + 78, 116, 65);
+    }
+
+    private static final int[] GEMS = {0, 0xFF5AC8FA, 0xFFFF6482, 0xFFFFC446, 0xFF78DC82, 0xFFB482FF};
+    private static final int CELL = 14;
+    private static final int BOARD_X = 9;
+    private static final int BOARD_Y = 48;
+    private static final Path BEST_FILE = FabricLoader.getInstance().getConfigDir().resolve("dragonphone_gemgrid.txt");
+    private static GemGrid game;
+    private static int best = -1;
+    private static int held;
+    private int hoverX;
+    private int hoverY;
+
+    private void gem(GuiGraphicsExtractor g, int x, int y, int size, int colour) {
+        g.fill(x, y, x + size - 1, y + size - 1, colour);
+        g.fill(x, y, x + size - 1, y + 1, 0x90FFFFFF);
+        g.fill(x, y, x + 1, y + size - 1, 0x60FFFFFF);
+        g.fill(x + 1, y + size - 2, x + size - 1, y + size - 1, 0x70000000);
+        g.fill(x + size / 2 - 2, y + size / 2 - 2, x + size / 2 + 1, y + size / 2 + 1, 0x50FFFFFF);
+    }
+
+    private static void loadBest() {
+        best = 0;
+        try {
+            if (Files.exists(BEST_FILE)) best = Integer.parseInt(Files.readString(BEST_FILE).strip());
+        } catch (IOException | NumberFormatException e) {
+            System.err.println("Phone Mod could not read the best score: " + e.getMessage());
+        }
+    }
+
+    private void placeGem(int column, int row) {
+        if (game.place(held, column, row) < 0) return;
+        for (int i = 0; i < 3 && game.pieces[held] == null; i++) held = (held + 1) % 3;
+        if (game.score > best) {
+            best = game.score;
+            try {
+                Files.writeString(BEST_FILE, Integer.toString(best));
+            } catch (IOException e) {
+                System.err.println("Phone Mod could not save the best score: " + e.getMessage());
+            }
+        }
+    }
+
+    private void drawGame(GuiGraphicsExtractor g) {
+        if (game == null) game = new GemGrid(new Random());
+        if (best < 0) loadBest();
+        screenFill(g, 20, H - 10, 0xF01A1636, 0xF00C0A1C);
+        g.centeredText(font, "Score " + game.score, left + W / 2, top + 24, WHITE);
+        g.centeredText(font, "Best " + best, left + W / 2, top + 35, GREY);
+
+        for (int row = 0; row < GemGrid.SIZE; row++) {
+            for (int column = 0; column < GemGrid.SIZE; column++) {
+                int x = left + BOARD_X + column * CELL;
+                int y = top + BOARD_Y + row * CELL;
+                if (game.board[row][column] == 0) {
+                    g.fill(x, y, x + CELL - 1, y + CELL - 1, 0xFF2A2650);
+                } else {
+                    gem(g, x, y, CELL, GEMS[game.board[row][column]]);
+                }
+            }
+        }
+
+        boolean over = game.over();
+        String[] piece = game.pieces[held];
+        // a faded copy under the mouse shows where the piece would land
+        int column = Math.floorDiv(hoverX - BOARD_X, CELL);
+        int row = Math.floorDiv(hoverY - BOARD_Y, CELL);
+        if (piece != null && !over && column >= 0 && row >= 0 && column < GemGrid.SIZE && row < GemGrid.SIZE) {
+            int atColumn = column - (piece[0].length() - 1) / 2;
+            int atRow = row - (piece.length - 1) / 2;
+            if (game.fits(piece, atColumn, atRow)) {
+                for (int y = 0; y < piece.length; y++) {
+                    for (int x = 0; x < piece[y].length(); x++) {
+                        if (piece[y].charAt(x) != '#') continue;
+                        int px = left + BOARD_X + (atColumn + x) * CELL;
+                        int py = top + BOARD_Y + (atRow + y) * CELL;
+                        g.fill(px, py, px + CELL - 1, py + CELL - 1, GEMS[game.colours[held]] & 0x90FFFFFF);
+                    }
+                }
+                button(left + BOARD_X + column * CELL, top + BOARD_Y + row * CELL, CELL, CELL,
+                        () -> placeGem(atColumn, atRow));
+            }
+        }
+
+        if (over) {
+            round(g, left + 18, top + 84, W - 36, 44, 0xF0141022);
+            g.centeredText(font, "No more moves", left + W / 2, top + 91, WHITE);
+            small(g, left + 33, top + 106, W - 66, "Play again", GREEN, () -> {
+                game = new GemGrid(new Random());
+                held = 0;
+            });
+        }
+
+        for (int i = 0; i < 3; i++) {
+            int index = i;
+            int slot = left + 9 + i * 38;
+            g.fill(slot, top + 168, slot + 36, top + 206, i == held ? 0xFF4A3C8C : 0xFF211D42);
+            String[] shape = game.pieces[i];
+            if (shape == null) continue;
+            int startX = slot + 18 - shape[0].length() * 7 / 2;
+            int startY = top + 187 - shape.length * 7 / 2;
+            for (int y = 0; y < shape.length; y++) {
+                for (int x = 0; x < shape[y].length(); x++) {
+                    if (shape[y].charAt(x) == '#') gem(g, startX + x * 7, startY + y * 7, 7, GEMS[game.colours[i]]);
+                }
+            }
+            button(slot, top + 168, 36, 38, () -> held = index);
+        }
+    }
+
+    private static final int DASH_X = 5;
+    private static final int DASH_Y = 46;
+    private static final int DASH_W = 120;
+    private static final int DASH_H = 120;
+    private static final int TILE = 10;
+    private static final int GROUND = 14;
+    /** How many tiles to the right of the cube you can see; the cube sits this many in from the left. */
+    private static final int DASH_LEAD = 3;
+    private static final int[] DASH_SKY = {0xFF3A2A7A, 0xFF33256E, 0xFF2B1F61, 0xFF241956, 0xFF1D144A, 0xFF170F3D};
+    private static final Path DASH_BEST_FILE = FabricLoader.getInstance().getConfigDir().resolve("dragonphone_cubedash.txt");
+    private static final CubeDash dash = new CubeDash(new Random());
+    private static int dashBest = -1;
+    private static long dashClock;
+
+    private static void loadDashBest() {
+        dashBest = 0;
+        try {
+            if (Files.exists(DASH_BEST_FILE)) dashBest = Integer.parseInt(Files.readString(DASH_BEST_FILE).strip());
+        } catch (IOException | NumberFormatException e) {
+            System.err.println("Phone Mod could not read the Cube Dash best score: " + e.getMessage());
+        }
+    }
+
+    private static void saveDashBest() {
+        try {
+            Files.writeString(DASH_BEST_FILE, Integer.toString(dashBest));
+        } catch (IOException e) {
+            System.err.println("Phone Mod could not save the Cube Dash best score: " + e.getMessage());
+        }
+    }
+
+    /** A filled box that is cut off at the edge of the Cube Dash window. */
+    private void dashFill(GuiGraphicsExtractor g, int x0, int y0, int x1, int y1, int colour) {
+        x0 = Math.max(x0, left + DASH_X);
+        y0 = Math.max(y0, top + DASH_Y);
+        x1 = Math.min(x1, left + DASH_X + DASH_W);
+        y1 = Math.min(y1, top + DASH_Y + DASH_H);
+        if (x0 < x1 && y0 < y1) g.fill(x0, y0, x1, y1, colour);
+    }
+
+    private void drawDash(GuiGraphicsExtractor g) {
+        if (dashBest < 0) loadDashBest();
+        long now = System.nanoTime();
+        double seconds = Math.min(0.05, (now - dashClock) / 1e9);
+        dashClock = now;
+        // the game waits while the phone is lowered into your hand
+        if (!inHand) dash.update(seconds);
+        if (dash.state == CubeDash.State.DEAD && dash.score() > dashBest) {
+            dashBest = dash.score();
+            saveDashBest();
+        }
+
+        screenFill(g, 20, H - 10, 0xF01A1636, 0xF00C0A1C);
+        g.centeredText(font, "Score " + dash.score(), left + W / 2, top + 24, WHITE);
+        g.centeredText(font, "Best " + Math.max(dashBest, dash.score()), left + W / 2, top + 35, GREY);
+
+        int fx = left + DASH_X;
+        int fy = top + DASH_Y;
+        int ground = fy + DASH_H - GROUND;
+        double camera = dash.x - DASH_LEAD;
+        g.fill(fx - 1, fy - 1, fx + DASH_W + 1, fy + DASH_H + 1, 0xFF4A3C8C);
+
+        // sky, with faint grid lines that slide by slower than the ground
+        int band = (DASH_H - GROUND) / DASH_SKY.length;
+        for (int i = 0; i < DASH_SKY.length; i++) {
+            dashFill(g, fx, fy + i * band, fx + DASH_W, i == DASH_SKY.length - 1 ? ground : fy + (i + 1) * band, DASH_SKY[i]);
+        }
+        int slide = (int) Math.floorMod(Math.round(camera * TILE * 0.4), 24L);
+        for (int x = fx - slide; x < fx + DASH_W; x += 24) dashFill(g, x, fy, x + 1, ground, 0x22FFFFFF);
+        for (int y = ground - 24; y > fy; y -= 24) dashFill(g, fx, y, fx + DASH_W, y + 1, 0x22FFFFFF);
+
+        // ground
+        dashFill(g, fx, ground, fx + DASH_W, fy + DASH_H, 0xFF241A5C);
+        int firstTile = (int) Math.floor(camera);
+        for (int i = 0; i <= DASH_W / TILE + 1; i++) {
+            int x = fx + (int) Math.round((firstTile + i - camera) * TILE);
+            dashFill(g, x, ground + 2, x + 1, fy + DASH_H, 0xFF352A78);
+        }
+        dashFill(g, fx, ground, fx + DASH_W, ground + 2, 0xFF8C6CFF);
+
+        for (CubeDash.Block block : dash.blocks) {
+            if (block.x() + block.width() < camera || block.x() > camera + DASH_W / TILE + 1) continue;
+            for (int cx = 0; cx < (int) block.width(); cx++) {
+                for (int cy = 0; cy < (int) block.height(); cy++) {
+                    int x = fx + (int) Math.round((block.x() + cx - camera) * TILE);
+                    int y = ground - (cy + 1) * TILE;
+                    dashFill(g, x, y, x + TILE, y + TILE, 0xFF6AD8FF);
+                    dashFill(g, x + 1, y + 1, x + TILE - 1, y + TILE - 1, 0xFF181350);
+                    dashFill(g, x + 3, y + 3, x + TILE - 3, y + TILE - 3, 0xFF2A2478);
+                }
+            }
+        }
+
+        for (CubeDash.Spike spike : dash.spikes) {
+            if (spike.x() + 1 < camera || spike.x() > camera + DASH_W / TILE + 1) continue;
+            int x = fx + (int) Math.round((spike.x() - camera) * TILE);
+            int base = ground - (int) Math.round(spike.base() * TILE);
+            for (int row = 0; row < TILE; row++) {
+                int from = x + row / 2;
+                int to = x + TILE - (row + 1) / 2;
+                dashFill(g, from, base - row - 1, to, base - row, 0xFFFF4F6E);
+                dashFill(g, from, base - row - 1, from + 1, base - row, 0xFFFFA0B4);
+            }
+        }
+
+        int cubeX = fx + DASH_LEAD * TILE;
+        int cubeY = ground - (int) Math.round(dash.y * TILE);
+        if (dash.state == CubeDash.State.DEAD) {
+            // the cube bursts into pieces
+            double spread = Math.min(1.0, dash.deadFor * 2.5);
+            for (int i = 0; i < 8; i++) {
+                double angle = i * Math.PI / 4 + 0.4;
+                int px = cubeX + TILE / 2 + (int) (Math.cos(angle) * spread * 22);
+                int py = cubeY - TILE / 2 + (int) (Math.sin(angle) * spread * 22) + (int) (spread * spread * 10);
+                dashFill(g, px - 2, py - 2, px + 2, py + 2, i % 2 == 0 ? 0xFF45E0FF : 0xFFFFFFFF);
+            }
+        } else {
+            g.pose().pushMatrix();
+            g.pose().translate(cubeX + TILE / 2f, cubeY - TILE / 2f);
+            g.pose().rotate((float) Math.toRadians(dash.rotation));
+            g.fill(-5, -5, 5, 5, 0xFFFFFFFF);
+            g.fill(-4, -4, 4, 4, 0xFF45E0FF);
+            g.fill(-2, -2, 2, 2, 0xFF1B6A8C);
+            g.fill(-3, -3, -1, 0, 0xFFFFFFFF);
+            g.fill(1, -3, 3, 0, 0xFFFFFFFF);
+            g.fill(-3, 2, 3, 3, 0xFFFFFFFF);
+            g.pose().popMatrix();
+        }
+
+        g.text(font, "Attempt " + dash.attempts, fx + 4, fy + 4, 0x90FFFFFF, false);
+        if (dash.state == CubeDash.State.READY) {
+            round(g, fx + 14, fy + 30, DASH_W - 28, 28, 0xE0141022);
+            g.centeredText(font, "Click or hold Space", left + W / 2, fy + 36, WHITE);
+            g.centeredText(font, "to jump", left + W / 2, fy + 46, GREY);
+        } else if (dash.state == CubeDash.State.DEAD) {
+            round(g, fx + 14, fy + 30, DASH_W - 28, 28, 0xE0141022);
+            g.centeredText(font, "Crashed at " + dash.score(), left + W / 2, fy + 36, WHITE);
+            if (dash.deadFor > 0.35) g.centeredText(font, "Click to retry", left + W / 2, fy + 46, GREY);
+        }
+        g.centeredText(font, "Hold to keep jumping", left + W / 2, fy + DASH_H + 10, GREY);
+
+        button(left, top + 20, W, H - 34, dash::press);
+    }
+
+    private static final Snake snake = new Snake(new Random());
+    private static final SkyHop hop = new SkyHop(new Random());
+
+    /** Seconds since the last frame, for the games; a long gap counts as a short one. */
+    private double frameSeconds() {
+        long now = System.nanoTime();
+        double seconds = Math.min(0.05, (now - dashClock) / 1e9);
+        dashClock = now;
+        return seconds;
+    }
+
+    private void drawStore(GuiGraphicsExtractor g) {
+        g.text(font, "App Store", left + 10, top + 22, WHITE, false);
+        int y = 34;
+        for (Apps.Game game : Apps.GAMES) {
+            round(g, left + 8, top + y, W - 16, 40, 0xC0141022);
+            app(g, game.icon(), 14, y + 8, 24, () -> {
+            });
+            g.text(font, game.name(), left + 44, top + y + 6, WHITE, false);
+            if (Apps.installed(game.id())) {
+                small(g, left + 44, top + y + 20, 34, "Open", BLUE, () -> open(pageOf(game.id())));
+                small(g, left + 82, top + y + 20, 38, "Delete", RED, () -> Apps.remove(game.id()));
+            } else {
+                small(g, left + 44, top + y + 20, 34, "Get", GREEN, () -> Apps.install(game.id()));
+            }
+            y += 42;
+        }
+    }
+
+    private void drawSnake(GuiGraphicsExtractor g) {
+        double seconds = frameSeconds();
+        if (!inHand) snake.update(seconds);
+        if (snake.state == Snake.State.DEAD) Scores.submit("snake", snake.score);
+
+        screenFill(g, 20, H - 10, 0xF01A1636, 0xF00C0A1C);
+        g.centeredText(font, "Score " + snake.score, left + W / 2, top + 24, WHITE);
+        g.centeredText(font, "Best " + Math.max(Scores.best("snake"), snake.score), left + W / 2, top + 35, GREY);
+
+        int fx = left + DASH_X;
+        int fy = top + DASH_Y;
+        g.fill(fx - 1, fy - 1, fx + DASH_W + 1, fy + DASH_H + 1, 0xFF4A3C8C);
+        for (int row = 0; row < Snake.SIZE; row++) {
+            for (int column = 0; column < Snake.SIZE; column++) {
+                int x = fx + column * TILE;
+                int y = fy + row * TILE;
+                dashFill(g, x, y, x + TILE, y + TILE, (row + column) % 2 == 0 ? 0xFF1D144A : 0xFF241956);
+            }
+        }
+
+        int foodX = fx + snake.foodX * TILE;
+        int foodY = fy + snake.foodY * TILE;
+        dashFill(g, foodX + 1, foodY + 1, foodX + TILE - 1, foodY + TILE - 1, 0xFFFF4F6E);
+        dashFill(g, foodX + 2, foodY + 2, foodX + 4, foodY + 4, 0xFFFFA0B4);
+
+        List<Integer> cells = snake.cells();
+        for (int i = cells.size() - 1; i >= 0; i--) {
+            int x = fx + cells.get(i) % Snake.SIZE * TILE;
+            int y = fy + cells.get(i) / Snake.SIZE * TILE;
+            boolean head = i == 0;
+            int colour = snake.state == Snake.State.DEAD ? (head ? 0xFFB0B0B8 : 0xFF70707C) : head ? 0xFF78DC82 : 0xFF2EAA5A;
+            dashFill(g, x + 1, y + 1, x + TILE - 1, y + TILE - 1, colour);
+            if (head) {
+                dashFill(g, x + 3, y + 3, x + 5, y + 5, 0xFF141414);
+                dashFill(g, x + 6, y + 3, x + 8, y + 5, 0xFF141414);
+            }
+        }
+
+        if (snake.state == Snake.State.READY) {
+            round(g, fx + 14, fy + 38, DASH_W - 28, 28, 0xE0141022);
+            g.centeredText(font, "Tap, or use the", left + W / 2, fy + 44, WHITE);
+            g.centeredText(font, "arrows, to start", left + W / 2, fy + 54, GREY);
+        } else if (snake.state == Snake.State.DEAD) {
+            round(g, fx + 14, fy + 38, DASH_W - 28, 28, 0xE0141022);
+            g.centeredText(font, snake.won ? "You filled it!" : "Game over", left + W / 2, fy + 44, WHITE);
+            if (snake.deadFor > 0.3) g.centeredText(font, "Tap to retry", left + W / 2, fy + 54, GREY);
+        }
+
+        button(fx, fy, DASH_W, DASH_H, snake::press);
+        small(g, left + 53, top + 170, 24, "^", SLATE, () -> snake.turn(0, -1));
+        small(g, left + 27, top + 188, 24, "<", SLATE, () -> snake.turn(-1, 0));
+        small(g, left + 53, top + 188, 24, "v", SLATE, () -> snake.turn(0, 1));
+        small(g, left + 79, top + 188, 24, ">", SLATE, () -> snake.turn(1, 0));
+    }
+
+    private void drawHop(GuiGraphicsExtractor g) {
+        double seconds = frameSeconds();
+        if (!inHand) hop.update(seconds);
+        if (hop.state == SkyHop.State.DEAD) Scores.submit("skyhop", hop.score);
+
+        screenFill(g, 20, H - 10, 0xF01A1636, 0xF00C0A1C);
+        g.centeredText(font, "Score " + hop.score, left + W / 2, top + 24, WHITE);
+        g.centeredText(font, "Best " + Math.max(Scores.best("skyhop"), hop.score), left + W / 2, top + 35, GREY);
+
+        int fx = left + DASH_X;
+        int fy = top + DASH_Y;
+        int ground = fy + DASH_H - GROUND;
+        g.fill(fx - 1, fy - 1, fx + DASH_W + 1, fy + DASH_H + 1, 0xFF4A3C8C);
+        int band = (DASH_H - GROUND) / DASH_SKY.length;
+        for (int i = 0; i < DASH_SKY.length; i++) {
+            dashFill(g, fx, fy + i * band, fx + DASH_W, i == DASH_SKY.length - 1 ? ground : fy + (i + 1) * band, DASH_SKY[i]);
+        }
+
+        for (SkyHop.Pipe pipe : hop.pipes) {
+            int x0 = fx + (int) Math.round((pipe.x - hop.scroll) * TILE);
+            int x1 = x0 + (int) Math.round(SkyHop.PIPE_WIDTH * TILE);
+            if (x1 < fx - 2 || x0 > fx + DASH_W + 2) continue;
+            int gapTop = ground - (int) Math.round((pipe.gapY + SkyHop.GAP / 2) * TILE);
+            int gapBottom = ground - (int) Math.round((pipe.gapY - SkyHop.GAP / 2) * TILE);
+            dashFill(g, x0, fy, x1, gapTop, 0xFF46BE5A);
+            dashFill(g, x0 - 2, gapTop - 6, x1 + 2, gapTop, 0xFF64DC6E);
+            dashFill(g, x0, gapBottom, x1, ground, 0xFF46BE5A);
+            dashFill(g, x0 - 2, gapBottom, x1 + 2, gapBottom + 6, 0xFF64DC6E);
+            dashFill(g, x0 + 2, fy, x0 + 4, gapTop - 6, 0xFF7AE88A);
+            dashFill(g, x0 + 2, gapBottom + 6, x0 + 4, ground, 0xFF7AE88A);
+        }
+
+        dashFill(g, fx, ground, fx + DASH_W, fy + DASH_H, 0xFF3B2A7A);
+        int slide = (int) Math.floorMod(Math.round(hop.scroll * TILE), 20L);
+        for (int x = fx - slide; x < fx + DASH_W; x += 20) dashFill(g, x, ground + 3, x + 10, ground + 5, 0xFF52409A);
+        dashFill(g, fx, ground, fx + DASH_W, ground + 2, 0xFF8C6CFF);
+
+        int birdX = fx + (int) Math.round(SkyHop.BIRD_X * TILE);
+        int birdBottom = ground - (int) Math.round(hop.y * TILE);
+        int birdSize = (int) Math.round(SkyHop.BIRD_SIZE * TILE);
+        dashFill(g, birdX, birdBottom - birdSize, birdX + birdSize, birdBottom, 0xFFFFFFFF);
+        dashFill(g, birdX + 1, birdBottom - birdSize + 1, birdX + birdSize - 1, birdBottom - 1, 0xFFFFD23C);
+        dashFill(g, birdX + 5, birdBottom - birdSize + 2, birdX + 7, birdBottom - birdSize + 4, 0xFF141414);
+        dashFill(g, birdX + birdSize, birdBottom - 5, birdX + birdSize + 3, birdBottom - 3, 0xFFFF8228);
+
+        if (hop.state == SkyHop.State.READY) {
+            round(g, fx + 14, fy + 18, DASH_W - 28, 28, 0xE0141022);
+            g.centeredText(font, "Tap or press Space", left + W / 2, fy + 24, WHITE);
+            g.centeredText(font, "to flap", left + W / 2, fy + 34, GREY);
+        } else if (hop.state == SkyHop.State.DEAD) {
+            round(g, fx + 14, fy + 18, DASH_W - 28, 28, 0xE0141022);
+            g.centeredText(font, "Crashed! " + hop.score + " pipes", left + W / 2, fy + 24, WHITE);
+            if (hop.deadFor > 0.35) g.centeredText(font, "Tap to retry", left + W / 2, fy + 34, GREY);
+        }
+        g.centeredText(font, "Tap to flap", left + W / 2, fy + DASH_H + 10, GREY);
+
+        button(left, top + 20, W, H - 34, hop::press);
+    }
+
+    private void drawChat(GuiGraphicsExtractor g) {
+        PhoneClient.UNREAD.remove(chatWith);
+        small(g, left + 6, top + 21, 16, "<", SLATE, () -> open(Page.PEOPLE));
+        face(g, chatWith, left + 26, top + 23, 12);
+        g.text(font, font.plainSubstrByWidth(chatWith, 42), left + 42, top + 25, WHITE, false);
+        app(g, "call", W - 44, 21, 16, () -> PhoneClient.send("call", chatWith, ""));
+        app(g, "video", W - 26, 21, 16, () -> PhoneClient.send("call", chatWith, "video"));
+
+        app(g, "photos", W - 27, H - 30, 16, () -> {
+            Pictures.loadRecent();
+            open(Page.PICKER);
+        });
+
+        List<PhoneClient.Message> messages = PhoneClient.chat(chatWith);
+        int y = top + H - 36;
+        for (int i = messages.size() - 1; i >= 0; i--) {
+            PhoneClient.Message message = messages.get(i);
+            if (message.picture() != null) {
+                y -= 41;
+                if (y < top + 40) break;
+                int px = message.mine() ? left + W - 72 : left + 8;
+                g.fill(px, y, px + 64, y + 38, message.mine() ? PURPLE : 0xF02A2442);
+                picture(g, message.picture(), px + 2, y + 2, 60, 34);
+                button(px, y, 64, 38, () -> {
+                    viewing = message.picture();
+                    open(Page.VIEW);
+                });
+                continue;
+            }
+            List<FormattedCharSequence> lines = font.split(Component.literal(message.text()), 90);
+            int bubble = lines.size() * 10 + 4;
+            y -= bubble + 3;
+            if (y < top + 40) break;
+            int textWidth = lines.stream().mapToInt(line -> font.width(line)).max().orElse(0);
+            int x = message.mine() ? left + W - 14 - textWidth : left + 8;
+            round(g, x, y, textWidth + 6, bubble, message.mine() ? PURPLE : 0xF02A2442);
+            for (int line = 0; line < lines.size(); line++) {
+                g.text(font, lines.get(line), x + 3, y + 3 + line * 10, WHITE, false);
+            }
+        }
+    }
+
+    /** During a video call the screen is left empty, so the game shows through it. */
+    private boolean seeThrough() {
+        return PhoneClient.video && PhoneClient.callState == CallState.ACTIVE && callShowing();
+    }
+
+    private boolean showCamera = true;
+    private boolean flipped;
+
+    /** Fills the whole screen of the phone, following its rounded corners. */
+    private void screenFill(GuiGraphicsExtractor g, int from, int to, int colourTop, int colourBottom) {
+        for (int row = from; row < to; row++) {
+            int edge = Math.min(row - 5, H - 6 - row);
+            int inset = 5;
+            if (edge < 15) inset += 15 - (int) Math.sqrt(225 - (15 - edge) * (15 - edge));
+            float t = (float) (row - from) / Math.max(1, to - from - 1);
+            int colour = 0;
+            for (int shift = 0; shift < 32; shift += 8) {
+                int a = colourTop >>> shift & 255;
+                int b = colourBottom >>> shift & 255;
+                colour |= (int) (a + (b - a) * t) << shift;
+            }
+            g.fill(left + inset, top + row, left + W - inset, top + row + 1, colour);
+        }
+    }
+
+    /** A live 3D view of a player who is close enough to see, otherwise just their head. */
+    private void person(GuiGraphicsExtractor g, String name, int x1, int y1, int x2, int y2, int size) {
+        for (var other : minecraft.level.players()) {
+            if (other.getScoreboardName().equalsIgnoreCase(name)) {
+                float scale = inHand ? handScale : 1;
+                float originX = inHand ? handX : left;
+                float originY = inHand ? handY : top;
+                int ax = Math.round(originX + x1 * scale);
+                int ay = Math.round(originY + y1 * scale);
+                int bx = Math.round(originX + x2 * scale);
+                int by = Math.round(originY + y2 * scale);
+                g.pose().pushMatrix();
+                g.pose().identity();
+                InventoryScreen.extractEntityInInventoryFollowsMouse(g, ax, ay, bx, by,
+                        Math.round(size * scale), 0.0625f, (ax + bx) / 2f, (ay + by) / 2f, other);
+                g.pose().popMatrix();
+                return;
+            }
+        }
+        int head = Math.min(x2 - x1, y2 - y1) * 2 / 3;
+        face(g, name, left + (x1 + x2 - head) / 2, top + (y1 + y2 - head) / 2, head);
+    }
+
+    private void control(GuiGraphicsExtractor g, String texture, String label, int x, int y, int size, Runnable action) {
+        app(g, texture, x, y, size, action);
+        g.pose().pushMatrix();
+        g.pose().translate(left + x + size / 2f, top + y + size + 3);
+        g.pose().scale(0.5f, 0.5f);
+        g.centeredText(font, label, 0, 0, WHITE);
+        g.pose().popMatrix();
+    }
+
+    private void title(GuiGraphicsExtractor g, String text, int centre, int y, int room) {
+        float scale = Math.min(1.4f, (float) room / Math.max(1, font.width(text)));
+        g.pose().pushMatrix();
+        g.pose().translate(left + centre, top + y);
+        g.pose().scale(scale, scale);
+        g.centeredText(font, text, 0, 0, WHITE);
+        g.pose().popMatrix();
+    }
+
+    private void drawCall(GuiGraphicsExtractor g) {
+        String name = PhoneClient.callWith;
+        int middle = left + W / 2;
+        boolean video = PhoneClient.video;
+        CallState state = PhoneClient.callState;
+        boolean live = video && state == CallState.ACTIVE;
+
+        // everything under the status bar
+        if (!live) {
+            screenFill(g, 20, H - 5, 0xF01C2430, 0xF00E121A);
+        }
+        String me = minecraft.player.getScoreboardName();
+        if (live) {
+            String middlePerson = flipped ? me : name;
+            if (minecraft.level.players().stream().anyMatch(p -> p.getScoreboardName().equalsIgnoreCase(middlePerson))) {
+                person(g, middlePerson, 10, 40, W - 10, 150, 50);
+            }
+            if (showCamera) {
+                g.fill(left + 85, top + 23, left + 121, top + 73, WHITE);
+                g.fill(left + 86, top + 24, left + 120, top + 72, 0xC0101418);
+                person(g, flipped ? name : me, 86, 24, 120, 72, 21);
+            }
+            title(g, name, 46, 26, 70);
+        } else {
+            title(g, name, W / 2, 34, W - 24);
+            String status = state == CallState.DIALING ? "Calling..." : video ? "Video call" : "Voice call";
+            g.centeredText(font, status, middle, top + 52, GREY);
+            face(g, name, middle - 24, top + 70, 48);
+        }
+
+        if (state == CallState.RINGING) {
+            control(g, "end", "Decline", 18, 176, 30, () -> PhoneClient.send("hangup", "", ""));
+            control(g, video ? "accept" : "accept_voice", "Accept", W - 48, 176, 30, () -> PhoneClient.send("answer", "", ""));
+            return;
+        }
+        if (state == CallState.ACTIVE) {
+            boolean muted = VoiceControls.muted();
+            boolean deaf = VoiceControls.deafened();
+            control(g, muted ? "mic_off" : "mic", "mute", 9, 154, 20, VoiceControls::toggleMute);
+            control(g, deaf ? "speaker_off" : "speaker", "speaker", video ? 32 : 55, 154, 20, VoiceControls::toggleSpeaker);
+            if (video) {
+                control(g, showCamera ? "cam" : "cam_off", "camera", 55, 154, 20, () -> showCamera = !showCamera);
+                control(g, "flip", "flip", 78, 154, 20, () -> flipped = !flipped);
+            }
+            control(g, "chat", "message", 101, 154, 20, () -> {
+                chatWith = name;
+                open(Page.CHAT);
+            });
+        }
+        control(g, "end", "end", W / 2 - 14, 186, 28, () -> PhoneClient.send("hangup", "", ""));
+    }
+
+    /** True when the call screen is what should be showing: you can still text during a call. */
+    private boolean callShowing() {
+        return PhoneClient.callState != CallState.NONE
+                && !(PhoneClient.callState == CallState.ACTIVE && page == Page.CHAT);
+    }
+
+    private void drawSettings(GuiGraphicsExtractor g) {
+        g.text(font, "Settings", left + 8, top + 20, WHITE, false);
+        small(g, left + 10, top + 40, W - 20, PhoneClient.sounds ? "Sounds: On" : "Sounds: Off",
+                PhoneClient.sounds ? GREEN : SLATE, () -> PhoneClient.sounds = !PhoneClient.sounds);
+        small(g, left + 10, top + 200, W - 20, PhoneClient.popOnCall ? "Open on calls: On" : "Open on calls: Off",
+                PhoneClient.popOnCall ? GREEN : SLATE, () -> PhoneClient.popOnCall = !PhoneClient.popOnCall);
+
+        g.text(font, "Wallpaper", left + 10, top + 64, WHITE, false);
+        for (int i = 0; i < Wallpaper.FILES.length; i++) {
+            int index = i;
+            int x = left + (i < 3 ? 10 + i * 39 : 29 + (i - 3) * 39);
+            int y = top + (i < 3 ? 76 : 140);
+            if (i == Wallpaper.chosen) g.fill(x - 2, y - 2, x + 34, y + 59, WHITE);
+            g.pose().pushMatrix();
+            g.pose().translate(x, y);
+            g.pose().scale(1 / 12f, 1 / 12f);
+            g.blit(RenderPipelines.GUI_TEXTURED, art(Wallpaper.FILES[i]), 0, 0, 0, 0, 390, 690, 390, 690);
+            g.pose().popMatrix();
+            button(x, y, 32, 57, () -> Wallpaper.choose(index));
+        }
+    }
+
+    /** A player's head. Offline players are looked up by name. */
+    private void face(GuiGraphicsExtractor g, String name, int x, int y, int size) {
+        PlayerInfo info = minecraft.getConnection().getPlayerInfo(name);
+        PlayerFaceExtractor.extractRenderState(g, info != null ? info.getSkin()
+                : minecraft.playerSkinRenderCache().getOrDefault(ResolvableProfile.createUnresolved(name)).playerSkin(), x, y, size);
+    }
+
+    private void small(GuiGraphicsExtractor g, int x, int y, int w, String label, int colour, Runnable action) {
+        round(g, x, y, w, 16, colour);
+        g.centeredText(font, label, x + w / 2, y + 4, WHITE);
+        button(x, y, w, 16, action);
+    }
+
+    private void button(int x, int y, int w, int h, Runnable action) {
+        buttons.add(new Button(x, y, w, h, action));
+    }
+
+    private static void round(GuiGraphicsExtractor g, int x, int y, int w, int h, int colour) {
+        g.fill(x + 2, y, x + w - 2, y + 1, colour);
+        g.fill(x + 1, y + 1, x + w - 1, y + 2, colour);
+        g.fill(x, y + 2, x + w, y + h - 2, colour);
+        g.fill(x + 1, y + h - 2, x + w - 1, y + h - 1, colour);
+        g.fill(x + 2, y + h - 1, x + w - 2, y + h, colour);
+    }
+
+    @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (event.button() == 0) {
+            CallState before = PhoneClient.callState;
+            for (Button b : List.copyOf(buttons)) {
+                if (event.x() >= b.x && event.x() < b.x + b.w && event.y() >= b.y && event.y() < b.y + b.h) {
+                    setFocused(null);
+                    b.action.run();
+                    if (before != PhoneClient.callState) rebuildWidgets();
+                    return true;
+                }
+            }
+        }
+        return super.mouseClicked(event, doubleClick);
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        if (event.button() == 0) dash.release();
+        return super.mouseReleased(event);
+    }
+
+    @Override
+    public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
+        scroll -= (int) Math.signum(vertical);
+        return true;
+    }
+
+    @Override
+    public boolean keyReleased(KeyEvent event) {
+        if (event.key() == GLFW.GLFW_KEY_SPACE) dash.release();
+        return super.keyReleased(event);
+    }
+
+    @Override
+    public boolean keyPressed(KeyEvent event) {
+        if (page == Page.DASH && event.key() == GLFW.GLFW_KEY_SPACE) {
+            dash.press();
+            return true;
+        }
+        if (page == Page.HOP && event.key() == GLFW.GLFW_KEY_SPACE) {
+            hop.press();
+            return true;
+        }
+        if (page == Page.SNAKE) {
+            int key = event.key();
+            if (key == GLFW.GLFW_KEY_SPACE) {
+                snake.press();
+                return true;
+            }
+            // up and down arrows still lower and put away the phone, so W and S steer up and down
+            if (key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_A) {
+                snake.turn(-1, 0);
+                return true;
+            }
+            if (key == GLFW.GLFW_KEY_RIGHT || key == GLFW.GLFW_KEY_D) {
+                snake.turn(1, 0);
+                return true;
+            }
+            if (key == GLFW.GLFW_KEY_W) {
+                snake.turn(0, -1);
+                return true;
+            }
+            if (key == GLFW.GLFW_KEY_S) {
+                snake.turn(0, 1);
+                return true;
+            }
+        }
+        // up lowers it back into your hand, down puts it away
+        if (event.key() == GLFW.GLFW_KEY_UP || event.key() == GLFW.GLFW_KEY_DOWN) {
+            if (event.key() == GLFW.GLFW_KEY_DOWN) Held.out = false;
+            onClose();
+            return true;
+        }
+        if (input != null && input.isFocused()
+                && (event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER)) {
+            String typed = input.getValue().strip();
+            if (page == Page.CHAT && !typed.isEmpty()) {
+                PhoneClient.send("msg", chatWith, typed);
+                input.setValue("");
+            } else if (page == Page.PEOPLE && Contacts.valid(typed)) {
+                Contacts.NAMES.add(typed);
+                Contacts.save();
+                input.setValue("");
+            }
+            return true;
+        }
+        return super.keyPressed(event);
+    }
+
+    @Override
+    public void tick() {
+        // hide the typing box while a call is on screen, bring it back after
+        if (wantsInput() != (input != null)) rebuildWidgets();
+    }
+}

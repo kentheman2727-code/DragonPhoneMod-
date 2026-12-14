@@ -1,0 +1,3 @@
+{"type":"minecraft:crafting_shaped","pattern":["IGI","IRI","III"],
+ "key":{"I":"minecraft:iron_ingot","G":"minecraft:glass_pane","R":"minecraft:redstone"},
+ "result":{"id":"dragonphone:phone","count":1}}

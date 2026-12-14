@@ -1,0 +1,203 @@
+package dev.dragonphone;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.event.player.UseItemCallback;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.network.chat.ChatType;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.InteractionResult;
+import org.lwjgl.glfw.GLFW;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+public class PhoneClient implements ClientModInitializer {
+    public record Message(boolean mine, String text, Identifier picture) {
+        public Message(boolean mine, String text) {
+            this(mine, text, null);
+        }
+    }
+
+    public enum CallState {NONE, DIALING, RINGING, ACTIVE}
+
+    public static final Map<String, List<Message>> CHATS = new HashMap<>();
+    public static final Map<String, Integer> UNREAD = new HashMap<>();
+    public static CallState callState = CallState.NONE;
+    public static String callWith = "";
+    public static long callStart;
+    /** Whether the current call is a video call. */
+    public static boolean video;
+    /** Whether the phone opens by itself when someone calls. */
+    public static boolean popOnCall = true;
+    public static String notice = "";
+    public static long noticeUntil;
+    public static boolean sounds = true;
+    /** Ticks until the camera app takes its picture, so the phone is off screen first. */
+    public static int photoIn;
+    private static int ringTimer;
+    private static KeyMapping openKey;
+    private static KeyMapping awayKey;
+
+    @Override
+    public void onInitializeClient() {
+        Contacts.load();
+        Wallpaper.load();
+        openKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.dragonphone.phone", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UP, KeyMapping.Category.MISC));
+
+        awayKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.dragonphone.away", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_DOWN, KeyMapping.Category.MISC));
+        HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("dragonphone", "phone"), (graphics, delta) -> Held.draw(graphics));
+
+        ClientPlayNetworking.registerGlobalReceiver(Net.ToClient.TYPE, (packet, context) -> receive(packet));
+
+        // whispers from other phones are kept out of the chat box
+        ClientReceiveMessageEvents.ALLOW_CHAT.register((message, signed, sender, params, time) -> {
+            String text = signed != null ? signed.signedContent() : message.getString();
+            if (params.chatType().is(ChatType.MSG_COMMAND_OUTGOING)) return !text.startsWith("[phone");
+            if (sender == null || !params.chatType().is(ChatType.MSG_COMMAND_INCOMING)) return true;
+            return !Direct.incoming(sender.name(), text);
+        });
+        ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) -> overlay || !Direct.system(message.getString()));
+
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            Direct.tick();
+            Pictures.tick(client);
+            walkWithPhoneOpen(client);
+            if (photoIn > 0 && --photoIn == 0) {
+                Screenshot.grab(client.gameDirectory, client.gameRenderer.mainRenderTarget(),
+                        result -> client.execute(() -> popup("Photo saved")));
+            }
+            // first press puts the phone in your hand, the second lets you click on it
+            while (openKey.consumeClick()) {
+                if (client.gui.screen() != null) continue;
+                if (Held.out) {
+                    client.gui.setScreen(Held.phone());
+                } else {
+                    Held.takeOut();
+                }
+            }
+            while (awayKey.consumeClick()) Held.out = false;
+            if (callState == CallState.RINGING && ringTimer++ % 20 == 0) play(SoundEvents.NOTE_BLOCK_BELL.value());
+        });
+
+        UseItemCallback.EVENT.register((player, level, hand) -> {
+            if (level.isClientSide() && player.getItemInHand(hand).is(PhoneMod.PHONE)) {
+                Held.takeOut();
+                return InteractionResult.SUCCESS;
+            }
+            return InteractionResult.PASS;
+        });
+
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            CHATS.clear();
+            UNREAD.clear();
+            callState = CallState.NONE;
+            Direct.reset();
+            Pictures.reset();
+            Held.reset();
+        });
+    }
+
+    /** Uses the phone mod on the server if it is there, otherwise goes through /msg. */
+    /** Screens normally stop you moving, so read the movement keys ourselves while the phone is open. */
+    private static void walkWithPhoneOpen(Minecraft client) {
+        if (client.gui.screen() == null || client.gui.screen() != Held.phone() || Held.phone().typing()) return;
+        var options = client.options;
+        List<KeyMapping> keys = new ArrayList<>(List.of(options.keyUp, options.keyDown, options.keyLeft,
+                options.keyRight, options.keyJump));
+        if (!options.toggleCrouch().get()) keys.add(options.keyShift);
+        if (!options.toggleSprint().get()) keys.add(options.keySprint);
+        for (KeyMapping mapping : keys) {
+            InputConstants.Key key = KeyMappingHelper.getBoundKeyOf(mapping);
+            // the arrows belong to the phone, so ignore anything bound to them
+            if (key.getType() == InputConstants.Type.KEYSYM && key.getValue() != GLFW.GLFW_KEY_UP
+                    && key.getValue() != GLFW.GLFW_KEY_DOWN) {
+                mapping.setDown(InputConstants.isKeyDown(client.getWindow(), key.getValue()));
+            }
+        }
+    }
+
+    public static void send(String action, String target, String text) {
+        if (action.equals("call") && callState == CallState.NONE) video = text.equals("video");
+        if (ClientPlayNetworking.canSend(Net.ToServer.TYPE)) {
+            ClientPlayNetworking.send(new Net.ToServer(action, target, text));
+        } else {
+            Direct.send(action, target, text);
+        }
+    }
+
+    static void receive(Net.ToClient packet) {
+        String other = packet.other();
+        switch (packet.event()) {
+            case "msg" -> {
+                if (packet.text().startsWith(Pictures.MARK)) {
+                    Pictures.piece(other, packet.text());
+                    return;
+                }
+                chat(other).add(new Message(false, packet.text()));
+                UNREAD.merge(other, 1, Integer::sum);
+                popup("New message from " + other);
+                play(SoundEvents.NOTE_BLOCK_CHIME.value());
+            }
+            case "sent" -> {
+                // photo pieces get one bubble of their own once they have all gone
+                if (!packet.text().startsWith(Pictures.MARK)) chat(other).add(new Message(true, packet.text()));
+            }
+            case "dialing" -> setCall(CallState.DIALING, other);
+            case "ring" -> {
+                setCall(CallState.RINGING, other);
+                video = packet.text().equals("video");
+                if (popOnCall) Held.takeOut();
+                ringTimer = 0;
+                popup(other + " is calling! Press " + openKey.getTranslatedKeyMessage().getString() + " to answer");
+            }
+            case "connected" -> {
+                setCall(CallState.ACTIVE, other);
+                callStart = System.currentTimeMillis();
+            }
+            case "ended" -> {
+                callState = CallState.NONE;
+                popup("Call ended");
+            }
+            case "error" -> popup(other + ": " + packet.text());
+            default -> {
+            }
+        }
+    }
+
+    public static List<Message> chat(String name) {
+        return CHATS.computeIfAbsent(name, key -> new ArrayList<>());
+    }
+
+    private static void setCall(CallState state, String other) {
+        callState = state;
+        callWith = other;
+    }
+
+    static void popup(String text) {
+        notice = text;
+        noticeUntil = System.currentTimeMillis() + 4000;
+        Minecraft client = Minecraft.getInstance();
+        if (client.player != null) client.player.sendOverlayMessage(Component.literal(text));
+    }
+
+    private static void play(SoundEvent sound) {
+        if (sounds) Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(sound, 1.0f));
+    }
+}
