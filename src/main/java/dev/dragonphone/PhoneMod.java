@@ -29,7 +29,11 @@ public class PhoneMod implements ModInitializer {
 
         ServerPlayNetworking.registerGlobalReceiver(Net.ToServer.TYPE,
                 (payload, context) -> Calls.handle(context.player(), payload));
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> Calls.end(server, handler.getPlayer().getUUID()));
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            Calls.end(server, handler.getPlayer().getUUID());
+            Calls.left(server, handler.getPlayer().getUUID());
+        });
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> Calls.join(handler.getPlayer()));
         ServerTickEvents.END_SERVER_TICK.register(Calls::tick);
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> Calls.clear());
     }

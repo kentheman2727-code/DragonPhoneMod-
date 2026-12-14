@@ -24,7 +24,10 @@ import org.lwjgl.glfw.GLFW;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 
 public class PhoneClient implements ClientModInitializer {
     public record Message(boolean mine, String text, Identifier picture) {
@@ -49,6 +52,9 @@ public class PhoneClient implements ClientModInitializer {
     public static boolean sounds = true;
     /** Ticks until the camera app takes its picture, so the phone is off screen first. */
     public static int photoIn;
+    /** Other players who have their phone out right now. */
+    public static final Set<UUID> PHONES_OUT = new HashSet<>();
+    private static boolean toldServer;
     private static int ringTimer;
     private static KeyMapping openKey;
     private static KeyMapping awayKey;
@@ -80,6 +86,11 @@ public class PhoneClient implements ClientModInitializer {
             Direct.tick();
             Pictures.tick(client);
             walkWithPhoneOpen(client);
+            // tell the server when the phone comes out or goes away, so others can see it
+            if (Held.out != toldServer && ClientPlayNetworking.canSend(Net.ToServer.TYPE)) {
+                toldServer = Held.out;
+                send("pose", "", toldServer ? "out" : "away");
+            }
             if (photoIn > 0 && --photoIn == 0) {
                 Screenshot.grab(client.gameDirectory, client.gameRenderer.mainRenderTarget(),
                         result -> client.execute(() -> popup("Photo saved")));
@@ -107,6 +118,8 @@ public class PhoneClient implements ClientModInitializer {
 
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             CHATS.clear();
+            PHONES_OUT.clear();
+            toldServer = false;
             UNREAD.clear();
             callState = CallState.NONE;
             Direct.reset();
@@ -155,6 +168,14 @@ public class PhoneClient implements ClientModInitializer {
                 UNREAD.merge(other, 1, Integer::sum);
                 popup("New message from " + other);
                 if (Prefs.messageSound) play(SoundEvents.NOTE_BLOCK_CHIME.value());
+            }
+            case "pose" -> {
+                try {
+                    UUID who = UUID.fromString(other);
+                    if (packet.text().equals("out")) PHONES_OUT.add(who);
+                    else PHONES_OUT.remove(who);
+                } catch (IllegalArgumentException ignored) {
+                }
             }
             case "sent" -> {
                 // photo pieces get one bubble of their own once they have all gone

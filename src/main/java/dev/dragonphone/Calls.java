@@ -32,6 +32,24 @@ public final class Calls {
     }
 
     private static final Map<UUID, Call> CALLS = new HashMap<>();
+    /** Players who currently have their phone out, so everyone nearby can see it in their hand. */
+    private static final java.util.Set<UUID> OUT = new java.util.HashSet<>();
+
+    private static void pose(MinecraftServer server, UUID who, boolean out) {
+        if (out ? !OUT.add(who) : !OUT.remove(who)) return;
+        for (ServerPlayer other : server.getPlayerList().getPlayers()) {
+            send(other, "pose", who.toString(), out ? "out" : "away");
+        }
+    }
+
+    /** A player who just joined learns who already has a phone out. */
+    public static void join(ServerPlayer player) {
+        for (UUID who : OUT) send(player, "pose", who.toString(), "out");
+    }
+
+    public static void left(MinecraftServer server, UUID who) {
+        pose(server, who, false);
+    }
 
     public static void handle(ServerPlayer player, Net.ToServer packet) {
         MinecraftServer server = player.level().getServer();
@@ -72,6 +90,7 @@ public final class Calls {
                 if (call != null && !call.active && call.callee.equals(id)) connect(server, call);
             }
             case "hangup" -> end(server, id);
+            case "pose" -> pose(server, id, packet.text().equals("out"));
             default -> {
             }
         }
@@ -131,6 +150,7 @@ public final class Calls {
     }
 
     public static void clear() {
+        OUT.clear();
         CALLS.clear();
     }
 
