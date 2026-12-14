@@ -18,6 +18,6 @@ jobs:
           M=$(find ~/.gradle -name 'minecraft-merged-deobf-26.2.jar' | head -1)
           echo "@@USING $M"
           unzip -l "$M" | grep -iE "Avatar.*Render|PlayerRender|ItemInHandLayer|HumanoidRenderState|ArmedEntityRenderState|ItemStackRenderState" | awk '{print "@@" $4}'
-          for c in net/minecraft/client/renderer/entity/layers/ItemInHandLayer net/minecraft/client/renderer/entity/state/ArmedEntityRenderState net/minecraft/client/renderer/entity/state/AvatarRenderState net/minecraft/client/renderer/entity/player/AvatarRenderer; do
-            echo "@@=== $c"; javap -p -cp "$M" "$c" | sed 's/^/@@/' | head -60
+          for c in net/minecraft/client/renderer/item/ItemModelResolver 'net/minecraft/client/model/HumanoidModel$ArmPose' net/minecraft/world/entity/Avatar net/minecraft/client/entity/ClientAvatarEntity net/minecraft/client/renderer/entity/state/HumanoidRenderState; do
+            echo "@@=== $c"; javap -p -cp "$M" "$c" | sed 's/^/@@/' | head -40
           done
