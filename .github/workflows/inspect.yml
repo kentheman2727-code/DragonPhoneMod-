@@ -1,0 +1,25 @@
+name: Inspect game classes
+on: workflow_dispatch
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.5.1
+      - run: gradle build
+      - name: Look inside the game
+        run: |
+          J=$(find ~/.gradle /home/runner -name '*.jar' 2>/dev/null | grep -i 'minecraft' | grep -iv 'sources\|fabric-api\|loader' | head -20)
+          echo "$J"
+          M=$(echo "$J" | grep -i 'merged\|client\|minecraft-' | head -1)
+          echo "USING $M"
+          unzip -l "$M" | grep -iE "AvatarRenderer|PlayerRenderer|ItemInHandLayer|HumanoidRenderState|AvatarRenderState|PlayerRenderState|ArmedEntityRenderState|ItemStackRenderState" | head -30
+          for c in $(unzip -l "$M" | grep -oE "net/minecraft/client/renderer/entity/(layers/ItemInHandLayer|state/(Avatar|Player|Humanoid|ArmedEntity)RenderState|player/(Avatar|Player)Renderer|state/HumanoidRenderState)\.class" | sed 's/\.class//'); do
+            echo "=== $c"; javap -p -cp "$M" "$c" | head -80
+          done
