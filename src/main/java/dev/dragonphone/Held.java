@@ -65,8 +65,8 @@ public final class Held {
         swayReady = true;
         lastYaw = yaw;
         lastPitch = pitch;
-        lastX = player.getX();
-        lastZ = player.getZ();
+        lastX = (float) player.getX();
+        lastZ = (float) player.getZ();
 
         // turning right pushes the phone left, looking up pushes it down
         float wantX = Mth.clamp(-turnX * 1.5f, -14f, 14f);
