@@ -15,11 +15,9 @@ jobs:
       - run: gradle build
       - name: Look inside the game
         run: |
-          J=$(find ~/.gradle /home/runner -name '*.jar' 2>/dev/null | grep -i 'minecraft' | grep -iv 'sources\|fabric-api\|loader' | head -20)
-          echo "$J"
-          M=$(echo "$J" | grep -i 'merged\|client\|minecraft-' | head -1)
-          echo "USING $M"
-          unzip -l "$M" | grep -iE "AvatarRenderer|PlayerRenderer|ItemInHandLayer|HumanoidRenderState|AvatarRenderState|PlayerRenderState|ArmedEntityRenderState|ItemStackRenderState" | head -30
-          for c in $(unzip -l "$M" | grep -oE "net/minecraft/client/renderer/entity/(layers/ItemInHandLayer|state/(Avatar|Player|Humanoid|ArmedEntity)RenderState|player/(Avatar|Player)Renderer|state/HumanoidRenderState)\.class" | sed 's/\.class//'); do
-            echo "=== $c"; javap -p -cp "$M" "$c" | head -80
+          M=$(find ~/.gradle -name 'minecraft-merged-deobf-26.2.jar' | head -1)
+          echo "@@USING $M"
+          unzip -l "$M" | grep -iE "Avatar.*Render|PlayerRender|ItemInHandLayer|HumanoidRenderState|ArmedEntityRenderState|ItemStackRenderState" | awk '{print "@@" $4}'
+          for c in net/minecraft/client/renderer/entity/layers/ItemInHandLayer net/minecraft/client/renderer/entity/state/ArmedEntityRenderState net/minecraft/client/renderer/entity/state/AvatarRenderState net/minecraft/client/renderer/entity/player/AvatarRenderer; do
+            echo "@@=== $c"; javap -p -cp "$M" "$c" | sed 's/^/@@/' | head -60
           done
