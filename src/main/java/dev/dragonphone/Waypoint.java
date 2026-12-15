@@ -7,6 +7,7 @@ import net.minecraft.util.Mth;
 /** The spot you picked with "Go": an arrow and the distance stay on screen until you get there. */
 public final class Waypoint {
     private static Places.Spot target;
+    private static String liveName;
 
     public static Places.Spot target() {
         return target;
@@ -14,10 +15,22 @@ public final class Waypoint {
 
     public static void set(Places.Spot spot) {
         target = spot;
+        liveName = null;
+    }
+
+    /** Follows a friend who is sharing their live location, and keeps up as they move. */
+    public static void follow(String friend) {
+        liveName = friend;
+        target = PhoneClient.LIVE.get(friend);
+    }
+
+    public static String liveName() {
+        return liveName;
     }
 
     public static void clear() {
         target = null;
+        liveName = null;
     }
 
     static String dimensionName(Minecraft client) {
@@ -28,6 +41,13 @@ public final class Waypoint {
 
     public static void draw(GuiGraphicsExtractor g) {
         Minecraft client = Minecraft.getInstance();
+        if (liveName != null) {
+            target = PhoneClient.LIVE.get(liveName);
+            if (target == null) {
+                liveName = null;
+                return;
+            }
+        }
         if (target == null || client.player == null || client.level == null) return;
         if (!target.dimension().equals(dimensionName(client))) return;
 
@@ -37,6 +57,7 @@ public final class Waypoint {
         if (distance <= 4) {
             client.player.sendOverlayMessage(net.minecraft.network.chat.Component.literal("You arrived at " + target.name()));
             target = null;
+            liveName = null;
             return;
         }
 

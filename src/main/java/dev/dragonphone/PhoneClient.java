@@ -47,6 +47,10 @@ public class PhoneClient implements ClientModInitializer {
     public static boolean video;
     /** Calls that rang and were not answered, shown as a dot by the hotbar. */
     public static int missed;
+    /** Friends sharing their live location with you: name to their last spot. */
+    public static final Map<String, Places.Spot> LIVE = new HashMap<>();
+    /** Friends you are sharing your own location with. */
+    public static final java.util.Set<String> SHARING = new HashSet<>();
     /** Whether the phone opens by itself when someone calls. */
     public static boolean popOnCall = true;
     public static String notice = "";
@@ -108,7 +112,7 @@ public class PhoneClient implements ClientModInitializer {
                 }
             }
             while (awayKey.consumeClick()) Held.out = false;
-            if (callState == CallState.RINGING && ringTimer++ % 20 == 0) play(SoundEvents.NOTE_BLOCK_BELL.value());
+            if (callState == CallState.RINGING && ringTimer++ % 20 == 0) play(SoundEvents.NOTE_BLOCK_BELL.value(), Prefs.ringVolume / 100f);
         });
 
         UseItemCallback.EVENT.register((player, level, hand) -> {
@@ -122,6 +126,8 @@ public class PhoneClient implements ClientModInitializer {
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             CHATS.clear();
             PHONES_OUT.clear();
+            LIVE.clear();
+            SHARING.clear();
             toldServer = false;
             UNREAD.clear();
             callState = CallState.NONE;
@@ -171,6 +177,19 @@ public class PhoneClient implements ClientModInitializer {
                 UNREAD.merge(other, 1, Integer::sum);
                 popup("New message from " + other);
                 if (Prefs.messageSound) play(SoundEvents.NOTE_BLOCK_CHIME.value());
+            }
+            case "live" -> {
+                String[] part = packet.text().split("\\|");
+                if (part.length == 4) {
+                    try {
+                        LIVE.put(other, new Places.Spot(other, part[0], Integer.parseInt(part[1]), Integer.parseInt(part[2]), Integer.parseInt(part[3])));
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            }
+            case "livestop" -> {
+                LIVE.remove(other);
+                if (Waypoint.liveName() != null && Waypoint.liveName().equals(other)) Waypoint.clear();
             }
             case "pose" -> {
                 try {
@@ -234,6 +253,11 @@ public class PhoneClient implements ClientModInitializer {
     }
 
     private static void play(SoundEvent sound) {
-        if (sounds) Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(sound, Prefs.STYLE_PITCH[Prefs.style], Prefs.volume / 100f));
+        play(sound, 1f);
+    }
+
+    /** Plays a phone sound; the ring uses its own volume on top of the main one. */
+    private static void play(SoundEvent sound, float extra) {
+        if (sounds) Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(sound, Prefs.STYLE_PITCH[Prefs.style], Prefs.volume / 100f * extra));
     }
 }

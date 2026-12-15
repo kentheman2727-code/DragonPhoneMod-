@@ -413,14 +413,18 @@ public class PhoneScreen extends Screen {
             if (!Places.add(dimensionName(), pos.getX(), pos.getY(), pos.getZ())) PhoneClient.popup("Your spot list is full");
         });
 
-        List<Places.Spot> spots = Places.all();
+        // friends sharing their location come first, then your saved spots
+        List<Places.Spot> spots = new ArrayList<>(PhoneClient.LIVE.values());
+        int liveCount = spots.size();
+        spots.addAll(Places.all());
         scroll = Math.max(0, Math.min(scroll, Math.max(0, spots.size() - 3)));
         if (spots.isEmpty()) g.centeredText(font, "No saved spots yet", left + W / 2, top + 160, GREY);
         for (int row = 0; row < 3 && scroll + row < spots.size(); row++) {
             Places.Spot spot = spots.get(scroll + row);
+            boolean friend = scroll + row < liveCount;
             int y = top + 146 + row * 23;
-            round(g, left + 8, y, W - 16, 21, 0xC0141022);
-            g.text(font, font.plainSubstrByWidth(spot.name(), W - 78), left + 13, y + 2, WHITE, false);
+            round(g, left + 8, y, W - 16, 21, friend ? 0xC02A1A4A : 0xC0141022);
+            g.text(font, font.plainSubstrByWidth(friend ? spot.name() + " (live)" : spot.name(), W - 78), left + 13, y + 2, WHITE, false);
             String where;
             if (spot.dimension().equals(dimensionName())) {
                 double dx = spot.x() + 0.5 - player.getX();
@@ -430,13 +434,16 @@ public class PhoneScreen extends Screen {
                 where = "In " + spot.dimension();
             }
             g.text(font, font.plainSubstrByWidth(where, W - 28), left + 13, y + 11, GREY, false);
-            small(g, left + W - 28, y + 2, 16, "x", RED, () -> {
-                if (Waypoint.target() != null && Waypoint.target().name().equals(spot.name())) Waypoint.clear();
-                Places.remove(spot);
-            });
+            if (!friend) {
+                small(g, left + W - 28, y + 2, 16, "x", RED, () -> {
+                    if (Waypoint.target() != null && Waypoint.target().name().equals(spot.name())) Waypoint.clear();
+                    Places.remove(spot);
+                });
+            }
             boolean going = Waypoint.target() != null && Waypoint.target().name().equals(spot.name());
-            small(g, left + W - 56, y + 2, 26, going ? "Stop" : "Go", going ? SLATE : accent(), () -> {
+            small(g, left + W - (friend ? 34 : 56), y + 2, 26, going ? "Stop" : "Go", going ? SLATE : accent(), () -> {
                 if (going) Waypoint.clear();
+                else if (friend) Waypoint.follow(spot.name());
                 else Waypoint.set(spot);
             });
         }
@@ -959,8 +966,20 @@ public class PhoneScreen extends Screen {
         PhoneClient.UNREAD.remove(chatWith);
         small(g, left + 6, top + 21, 16, "<", SLATE, () -> open(Page.PEOPLE));
         face(g, chatWith, left + 26, top + 23, 12);
-        g.text(font, font.plainSubstrByWidth(chatWith, 42), left + 42, top + 25, WHITE, false);
+        g.text(font, font.plainSubstrByWidth(chatWith, 32), left + 42, top + 25, WHITE, false);
         app(g, "call", W - 26, 21, 16, () -> PhoneClient.send("call", chatWith, ""));
+        boolean sharing = PhoneClient.SHARING.contains(chatWith);
+        small(g, left + W - 54, top + 22, 24, sharing ? "Stop" : "Live", sharing ? RED : SLATE, () -> {
+            if (sharing) {
+                PhoneClient.SHARING.remove(chatWith);
+                PhoneClient.send("live", chatWith, "stop");
+            } else {
+                PhoneClient.SHARING.clear();
+                PhoneClient.SHARING.add(chatWith);
+                PhoneClient.send("live", chatWith, "60");
+                PhoneClient.popup("Sharing your location with " + chatWith + " for 1 hour");
+            }
+        });
 
         app(g, "photos", W - 27, H - 30, 16, () -> {
             Pictures.loadRecent();
@@ -1198,6 +1217,16 @@ public class PhoneScreen extends Screen {
                 });
                 toggle(g, 84, "Phone sounds", PhoneClient.sounds, () -> PhoneClient.sounds = !PhoneClient.sounds);
                 toggle(g, 108, "Message sound", Prefs.messageSound, () -> Prefs.messageSound = !Prefs.messageSound);
+                g.text(font, "Ring volume (calls ring even when put away)", left + 10, top + 134, GREY, false);
+                small(g, left + 10, top + 148, 24, "-", SLATE, () -> {
+                    Prefs.ringVolume = Math.max(0, Prefs.ringVolume - 10);
+                    Prefs.save();
+                });
+                g.centeredText(font, Prefs.ringVolume + "%", left + W / 2, top + 152, WHITE);
+                small(g, left + W - 34, top + 148, 24, "+", SLATE, () -> {
+                    Prefs.ringVolume = Math.min(100, Prefs.ringVolume + 10);
+                    Prefs.save();
+                });
             }
             case 3 -> {
                 g.text(font, "Notifications", left + 30, top + 21, WHITE, false);
@@ -1449,7 +1478,8 @@ public class PhoneScreen extends Screen {
         });
         heading(g, "Dragon Phone", 112);
         g.centeredText(font, "Version " + version(), left + W / 2, top + 128, GREY);
-        paragraph(g, "Message and call your friends, play games and listen to music.", 14, 146, W - 28, WHITE);
+        g.centeredText(font, "Your number: " + Prefs.phoneNumber(minecraft.player.getUUID()), left + W / 2, top + 140, WHITE);
+        paragraph(g, "Message and call your friends, play games and listen to music.", 14, 156, W - 28, GREY);
         small(g, left + 10, top + 190, W - 20, "Replay introduction", accent(), () -> {
             setupStep = 0;
             open(Page.SETUP);

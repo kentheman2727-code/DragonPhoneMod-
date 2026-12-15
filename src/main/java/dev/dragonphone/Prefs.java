@@ -28,12 +28,20 @@ public final class Prefs {
     public static boolean messageSound = true;
     /** Volume of the phone's own sounds and music, 0 to 100. */
     public static int volume = 100;
+    /** How loud calls ring, as a share of the main volume. */
+    public static int ringVolume = 100;
 
     private Prefs() {
     }
 
     private static Path file() {
         return FabricLoader.getInstance().getConfigDir().resolve("dragonphone_settings.properties");
+    }
+
+    /** Your phone number: the same for you every time, made from your player id. */
+    public static String phoneNumber(java.util.UUID id) {
+        int digits = Math.floorMod(id.hashCode(), 10000);
+        return String.format("555-%04d", digits);
     }
 
     public static int accentColour() {
@@ -62,6 +70,7 @@ public final class Prefs {
         }
         messageSound = Boolean.parseBoolean(values.getProperty("messageSound", "true"));
         volume = Math.max(0, Math.min(100, number(values, "volume", 100)));
+        ringVolume = Math.max(0, Math.min(100, number(values, "ringVolume", 100)));
         PhoneClient.sounds = Boolean.parseBoolean(values.getProperty("sounds", "true"));
         PhoneClient.popOnCall = Boolean.parseBoolean(values.getProperty("popOnCall", "true"));
     }
@@ -76,6 +85,7 @@ public final class Prefs {
         values.setProperty("style", Integer.toString(style));
         values.setProperty("messageSound", Boolean.toString(messageSound));
         values.setProperty("volume", Integer.toString(volume));
+        values.setProperty("ringVolume", Integer.toString(ringVolume));
         values.setProperty("sounds", Boolean.toString(PhoneClient.sounds));
         values.setProperty("popOnCall", Boolean.toString(PhoneClient.popOnCall));
         try (Writer out = Files.newBufferedWriter(file())) {

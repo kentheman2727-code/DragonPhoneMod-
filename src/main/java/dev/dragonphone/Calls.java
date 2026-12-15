@@ -35,6 +35,63 @@ public final class Calls {
     /** Players who currently have their phone out, so everyone nearby can see it in their hand. */
     private static final java.util.Set<UUID> OUT = new java.util.HashSet<>();
 
+    /** Who is sharing their live location with whom, and until when. */
+    private record Share(UUID with, long until) {
+    }
+
+    private static final Map<UUID, Share> SHARES = new HashMap<>();
+    private static int liveTimer;
+
+    private static String dimensionOf(ServerPlayer player) {
+        String full = player.level().dimension().toString();
+        int colon = full.lastIndexOf(':');
+        return (colon >= 0 ? full.substring(colon + 1) : full).replace("]", "").replace('_', ' ');
+    }
+
+    private static void live(ServerPlayer player, String friend, String minutes) {
+        MinecraftServer server = player.level().getServer();
+        UUID id = player.getUUID();
+        Share old = SHARES.remove(id);
+        if (old != null) {
+            ServerPlayer before = server.getPlayerList().getPlayer(old.with());
+            if (before != null) send(before, "livestop", player.getGameProfile().name(), "");
+        }
+        if (minutes.equals("stop")) return;
+        ServerPlayer to = server.getPlayerList().getPlayerByName(friend);
+        if (!hasPhone(to) || to == player) {
+            send(player, "error", friend, "Not reachable");
+            return;
+        }
+        int length;
+        try {
+            length = Math.max(1, Math.min(480, Integer.parseInt(minutes)));
+        } catch (NumberFormatException e) {
+            return;
+        }
+        SHARES.put(id, new Share(to.getUUID(), System.currentTimeMillis() + length * 60_000L));
+        shareNow(player, to);
+    }
+
+    private static void shareNow(ServerPlayer from, ServerPlayer to) {
+        send(to, "live", from.getGameProfile().name(), dimensionOf(from) + "|" + from.getBlockX() + "|" + from.getBlockY() + "|" + from.getBlockZ());
+    }
+
+    private static void liveTick(MinecraftServer server) {
+        if (++liveTimer < 100) return;
+        liveTimer = 0;
+        long now = System.currentTimeMillis();
+        for (var entry : new ArrayList<>(SHARES.entrySet())) {
+            ServerPlayer from = server.getPlayerList().getPlayer(entry.getKey());
+            ServerPlayer to = server.getPlayerList().getPlayer(entry.getValue().with());
+            if (from == null || to == null || now > entry.getValue().until()) {
+                SHARES.remove(entry.getKey());
+                if (to != null && from != null) send(to, "livestop", from.getGameProfile().name(), "");
+                continue;
+            }
+            shareNow(from, to);
+        }
+    }
+
     private static void pose(MinecraftServer server, UUID who, boolean out) {
         if (out ? !OUT.add(who) : !OUT.remove(who)) return;
         for (ServerPlayer other : server.getPlayerList().getPlayers()) {
@@ -48,6 +105,7 @@ public final class Calls {
     }
 
     public static void left(MinecraftServer server, UUID who) {
+        SHARES.remove(who);
         pose(server, who, false);
     }
 
@@ -90,6 +148,7 @@ public final class Calls {
                 if (call != null && !call.active && call.callee.equals(id)) connect(server, call);
             }
             case "hangup" -> end(server, id);
+            case "live" -> live(player, packet.target(), packet.text());
             case "pose" -> pose(server, id, packet.text().equals("out"));
             default -> {
             }
@@ -139,6 +198,7 @@ public final class Calls {
     }
 
     public static void tick(MinecraftServer server) {
+        liveTick(server);
         List<UUID> missed = new ArrayList<>();
         for (Map.Entry<UUID, Call> entry : CALLS.entrySet()) {
             Call call = entry.getValue();
@@ -151,6 +211,7 @@ public final class Calls {
 
     public static void clear() {
         OUT.clear();
+        SHARES.clear();
         CALLS.clear();
     }
 
