@@ -41,8 +41,8 @@ public class CraftsPlugin extends JavaPlugin implements Listener {
         tag = new NamespacedKey(this, "core");
         cores.add(new Core("voidwalker", "Voidwalker", NamedTextColor.DARK_PURPLE, new String[]{"EOE", "OPO", "EOE"},
                 Map.of('E', Material.ENDER_PEARL, 'O', Material.OBSIDIAN, 'P', Material.ENDER_EYE)));
-        cores.add(new Core("phoenix", "Phoenix", NamedTextColor.GOLD, new String[]{"BMB", "MFM", "BMB"},
-                Map.of('B', Material.BLAZE_ROD, 'M', Material.MAGMA_CREAM, 'F', Material.FIRE_CHARGE)));
+        cores.add(new Core("phoenix", "Phoenix", NamedTextColor.GOLD, new String[]{"BMB", "PFP", "BMB"},
+                Map.of('B', Material.BLAZE_ROD, 'M', Material.MAGMA_CREAM, 'P', Material.BLAZE_POWDER, 'F', Material.FIRE_CHARGE)));
         cores.add(new Core("frostborn", "Frostborn", NamedTextColor.AQUA, new String[]{"IBI", "BDB", "IBI"},
                 Map.of('I', Material.PACKED_ICE, 'B', Material.BLUE_ICE, 'D', Material.DIAMOND)));
         cores.add(new Core("stormcaller", "Stormcaller", NamedTextColor.YELLOW, new String[]{"LAL", "ADA", "LAL"},
