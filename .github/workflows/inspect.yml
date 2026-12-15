@@ -18,4 +18,4 @@ jobs:
           M=$(find ~/.gradle -name 'minecraft-merged-deobf-26.2.jar' | head -1)
           echo "@@USING $M"
           unzip -l "$M" | grep -iE "Avatar.*Render|PlayerRender|ItemInHandLayer|HumanoidRenderState|ArmedEntityRenderState|ItemStackRenderState" | awk '{print "@@" $4}'
-          javap -p -cp "$M" net.minecraft.client.Options | grep -iE "gui|hud" | sed 's/^/@@/'
+          for c in net.minecraft.client.gui.Gui net.minecraft.client.Minecraft; do javap -p -cp "$M" $c | grep -iE "hide|visible|hud|toggleGui" | sed 's/^/@@/'; done
