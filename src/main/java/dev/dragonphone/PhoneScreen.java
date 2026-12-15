@@ -1217,7 +1217,7 @@ public class PhoneScreen extends Screen {
                 });
                 toggle(g, 84, "Phone sounds", PhoneClient.sounds, () -> PhoneClient.sounds = !PhoneClient.sounds);
                 toggle(g, 108, "Message sound", Prefs.messageSound, () -> Prefs.messageSound = !Prefs.messageSound);
-                g.text(font, "Ring volume (calls ring even when put away)", left + 10, top + 134, GREY, false);
+                g.text(font, "Ring volume", left + 10, top + 134, GREY, false);
                 small(g, left + 10, top + 148, 24, "-", SLATE, () -> {
                     Prefs.ringVolume = Math.max(0, Prefs.ringVolume - 10);
                     Prefs.save();
