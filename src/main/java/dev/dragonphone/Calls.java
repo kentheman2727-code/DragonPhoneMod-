@@ -48,6 +48,26 @@ public final class Calls {
         return (colon >= 0 ? full.substring(colon + 1) : full).replace("]", "").replace('_', ' ');
     }
 
+    private static final Map<UUID, Long> LAST_PHOTO = new HashMap<>();
+
+    /** Passes a photo on to a friend. Photos are limited in size and in how often they can be sent. */
+    private static void photo(ServerPlayer player, String friend, String data) {
+        if (data.length() > 30000) return;
+        long now = System.currentTimeMillis();
+        Long last = LAST_PHOTO.get(player.getUUID());
+        if (last != null && now - last < 3000) {
+            send(player, "error", friend, "Slow down, wait a few seconds between photos");
+            return;
+        }
+        ServerPlayer to = player.level().getServer().getPlayerList().getPlayerByName(friend);
+        if (!hasPhone(to) || to == player) {
+            send(player, "error", friend, "Not reachable");
+            return;
+        }
+        LAST_PHOTO.put(player.getUUID(), now);
+        send(to, "photo", player.getScoreboardName(), data);
+    }
+
     private static void live(ServerPlayer player, String friend, String minutes) {
         MinecraftServer server = player.level().getServer();
         UUID id = player.getUUID();
@@ -149,6 +169,7 @@ public final class Calls {
             }
             case "hangup" -> end(server, id);
             case "live" -> live(player, packet.target(), packet.text());
+            case "photo" -> photo(player, packet.target(), packet.text());
             case "pose" -> pose(server, id, packet.text().equals("out"));
             default -> {
             }

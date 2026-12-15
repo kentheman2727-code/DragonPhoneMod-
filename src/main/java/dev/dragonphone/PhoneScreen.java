@@ -560,7 +560,8 @@ public class PhoneScreen extends Screen {
 
     private void drawView(GuiGraphicsExtractor g) {
         small(g, left + 6, top + 21, 16, "<", SLATE, () -> open(viewBack));
-        picture(g, viewing, left + 7, top + 60, 116, 65);
+        Identifier sharp = viewingFile == null ? null : Pictures.big(viewingFile);
+        picture(g, sharp != null ? sharp : viewing, left + 7, top + 60, 116, 65);
         if (viewingFile != null) {
             var time = java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(viewingFile.lastModified()), java.time.ZoneId.systemDefault());
             g.centeredText(font, time.format(DateTimeFormatter.ofPattern("EEE, MMM d  h:mm a", Locale.ENGLISH)), left + W / 2, top + 134, GREY);

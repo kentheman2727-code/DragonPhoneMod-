@@ -178,6 +178,7 @@ public class PhoneClient implements ClientModInitializer {
                 popup("New message from " + other);
                 if (Prefs.messageSound) play(SoundEvents.NOTE_BLOCK_CHIME.value());
             }
+            case "photo" -> Pictures.whole(other, packet.text());
             case "live" -> {
                 String[] part = packet.text().split("\\|");
                 if (part.length == 4) {

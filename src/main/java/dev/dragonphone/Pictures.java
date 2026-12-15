@@ -57,8 +57,8 @@ public final class Pictures {
         Arrays.sort(files, Comparator.comparingLong(File::lastModified).reversed());
         for (File file : Arrays.copyOf(files, Math.min(6, files.length))) {
             RECENT.put(file, null);
-            CompletableFuture.supplyAsync(() -> shrink(file)).thenAccept(jpeg -> Minecraft.getInstance().execute(() -> {
-                if (jpeg != null && RECENT.containsKey(file)) RECENT.put(file, texture(jpeg));
+            CompletableFuture.supplyAsync(() -> scaled(file, 192, 108)).thenAccept(image -> Minecraft.getInstance().execute(() -> {
+                if (image != null && RECENT.containsKey(file)) RECENT.put(file, textureOf(image));
             }));
         }
     }
@@ -70,8 +70,8 @@ public final class Pictures {
     public static Identifier thumb(File file) {
         Identifier id = THUMBS.get(file);
         if (id != null || !LOADING.add(file)) return id;
-        CompletableFuture.supplyAsync(() -> shrink(file)).thenAccept(jpeg -> Minecraft.getInstance().execute(() -> {
-            Identifier made = jpeg == null ? null : texture(jpeg);
+        CompletableFuture.supplyAsync(() -> scaled(file, 144, 81)).thenAccept(image -> Minecraft.getInstance().execute(() -> {
+            Identifier made = image == null ? null : textureOf(image);
             if (made != null) THUMBS.put(file, made);
             while (THUMBS.size() > 72) {
                 File oldest = THUMBS.keySet().iterator().next();
@@ -80,6 +80,140 @@ public final class Pictures {
             }
         }));
         return null;
+    }
+
+    private static File bigFor;
+    private static Identifier big;
+    private static boolean bigLoading;
+
+    /** A sharp copy of one of your photos for looking at it close up. Empty until it has loaded. */
+    public static Identifier big(File file) {
+        if (file.equals(bigFor)) return big;
+        if (bigLoading) return null;
+        if (big != null) Minecraft.getInstance().getTextureManager().release(big);
+        big = null;
+        bigFor = file;
+        bigLoading = true;
+        CompletableFuture.supplyAsync(() -> scaled(file, 464, 261)).thenAccept(image -> Minecraft.getInstance().execute(() -> {
+            bigLoading = false;
+            if (image != null && file.equals(bigFor)) big = textureOf(image);
+        }));
+        return null;
+    }
+
+    /** The photo shrunk with a smooth filter, or null if it cannot be read. */
+    private static BufferedImage scaled(File file, int width, int height) {
+        try {
+            BufferedImage full = ImageIO.read(file);
+            if (full == null) return null;
+            BufferedImage out = full;
+            // halve step by step so the result stays smooth instead of jagged
+            int w = full.getWidth();
+            int h = full.getHeight();
+            while (w / 2 >= width && h / 2 >= height) {
+                w /= 2;
+                h /= 2;
+                BufferedImage half = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+                Graphics2D g = half.createGraphics();
+                g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                g.drawImage(out, 0, 0, w, h, null);
+                g.dispose();
+                out = half;
+            }
+            BufferedImage result = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = result.createGraphics();
+            g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+            g.drawImage(out, 0, 0, width, height, null);
+            g.dispose();
+            return result;
+        } catch (IOException e) {
+            System.err.println("Phone Mod could not read a photo: " + e.getMessage());
+            return null;
+        }
+    }
+
+    private static Identifier textureOf(BufferedImage picture) {
+        int w = picture.getWidth();
+        int h = picture.getHeight();
+        NativeImage image = new NativeImage(w, h, false);
+        for (int x = 0; x < w; x++) {
+            for (int y = 0; y < h; y++) image.setPixel(x, y, 0xFF000000 | picture.getRGB(x, y));
+        }
+        Identifier id = Identifier.fromNamespaceAndPath("dragonphone", "photo/" + UUID.randomUUID().toString().substring(0, 8));
+        Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(id::toString, image));
+        return id;
+    }
+
+    static Identifier localCopy(byte[] jpeg) {
+        return texture(jpeg);
+    }
+
+    /** Biggest photo we send as one packet, in text characters (the packet allows 32767). */
+    private static final int ONE_PACKET = 30000;
+
+    /** Sharper photo for servers that have this mod: one packet, no chat pieces. */
+    private static byte[] sharp(File file) {
+        try {
+            BufferedImage full = ImageIO.read(file);
+            if (full == null) return null;
+            for (float[] choice : new float[][]{{256, 144, .8f}, {256, 144, .65f}, {224, 126, .6f}, {192, 108, .5f}, {160, 90, .4f}}) {
+                byte[] bytes = jpeg(scaledFrom(full, (int) choice[0], (int) choice[1]), choice[2]);
+                if (bytes != null && bytes.length * 4 / 3 + 4 <= ONE_PACKET) return bytes;
+            }
+        } catch (IOException e) {
+            System.err.println("Phone Mod could not read a photo: " + e.getMessage());
+        }
+        return null;
+    }
+
+    private static BufferedImage scaledFrom(BufferedImage full, int width, int height) {
+        BufferedImage out = full;
+        int w = full.getWidth();
+        int h = full.getHeight();
+        while (w / 2 >= width && h / 2 >= height) {
+            w /= 2;
+            h /= 2;
+            BufferedImage half = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = half.createGraphics();
+            g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.drawImage(out, 0, 0, w, h, null);
+            g.dispose();
+            out = half;
+        }
+        BufferedImage result = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = result.createGraphics();
+        g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        g.drawImage(out, 0, 0, width, height, null);
+        g.dispose();
+        return result;
+    }
+
+    private static byte[] jpeg(BufferedImage image, float quality) throws IOException {
+        var writer = ImageIO.getImageWritersByFormatName("jpg").next();
+        ImageWriteParam param = writer.getDefaultWriteParam();
+        param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+        param.setCompressionQuality(quality);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ImageOutputStream out = ImageIO.createImageOutputStream(bytes)) {
+            writer.setOutput(out);
+            writer.write(null, new IIOImage(image, null, null), param);
+        } finally {
+            writer.dispose();
+        }
+        return bytes.toByteArray();
+    }
+
+    /** A photo that arrived in one packet from a friend. */
+    public static void whole(String from, String data) {
+        try {
+            Identifier picture = texture(Base64.getDecoder().decode(data));
+            if (picture == null) return;
+            PhoneClient.chat(from).add(new PhoneClient.Message(false, "Photo", picture));
+            PhoneClient.UNREAD.merge(from, 1, Integer::sum);
+            PhoneClient.popup("New photo from " + from);
+        } catch (IllegalArgumentException e) {
+            System.err.println("Phone Mod got a broken photo: " + e.getMessage());
+        }
     }
 
     public static void forget(File file) {
@@ -92,6 +226,13 @@ public final class Pictures {
         if (sendingTo != null) {
             PhoneClient.popup("Still sending the last photo");
             return;
+        }
+        if (net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.canSend(Net.ToServer.TYPE)) {
+            byte[] sharp = sharp(file);
+            if (sharp != null) {
+                ClientPhotoSend.go(to, sharp);
+                return;
+            }
         }
         byte[] jpeg = shrink(file);
         if (jpeg == null) {
@@ -201,22 +342,14 @@ public final class Pictures {
             BufferedImage picture;
             try {
                 reader.setInput(in);
-                if (!reader.getFormatName().equalsIgnoreCase("jpeg") || reader.getWidth(0) > 96 || reader.getHeight(0) > 96) {
+                if (!reader.getFormatName().equalsIgnoreCase("jpeg") || reader.getWidth(0) > 320 || reader.getHeight(0) > 180) {
                     return null;
                 }
                 picture = reader.read(0);
             } finally {
                 reader.dispose();
             }
-            NativeImage image = new NativeImage(96, 54, false);
-            for (int x = 0; x < 96; x++) {
-                for (int y = 0; y < 54; y++) {
-                    image.setPixel(x, y, 0xFF000000 | picture.getRGB(x * picture.getWidth() / 96, y * picture.getHeight() / 54));
-                }
-            }
-            Identifier id = Identifier.fromNamespaceAndPath("dragonphone", "photo/" + UUID.randomUUID().toString().substring(0, 8));
-            Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(id::toString, image));
-            return id;
+            return textureOf(picture);
         } catch (IOException e) {
             System.err.println("Phone Mod could not open a photo: " + e.getMessage());
             return null;
