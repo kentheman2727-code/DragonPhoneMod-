@@ -63,6 +63,31 @@ public final class Pictures {
         }
     }
 
+    private static final Map<File, Identifier> THUMBS = new LinkedHashMap<>();
+    private static final java.util.Set<File> LOADING = new java.util.HashSet<>();
+
+    /** A small copy of a photo for the gallery. It loads in the background, so this is empty at first. */
+    public static Identifier thumb(File file) {
+        Identifier id = THUMBS.get(file);
+        if (id != null || !LOADING.add(file)) return id;
+        CompletableFuture.supplyAsync(() -> shrink(file)).thenAccept(jpeg -> Minecraft.getInstance().execute(() -> {
+            Identifier made = jpeg == null ? null : texture(jpeg);
+            if (made != null) THUMBS.put(file, made);
+            while (THUMBS.size() > 72) {
+                File oldest = THUMBS.keySet().iterator().next();
+                Minecraft.getInstance().getTextureManager().release(THUMBS.remove(oldest));
+                LOADING.remove(oldest);
+            }
+        }));
+        return null;
+    }
+
+    public static void forget(File file) {
+        Identifier id = THUMBS.remove(file);
+        if (id != null) Minecraft.getInstance().getTextureManager().release(id);
+        LOADING.remove(file);
+    }
+
     public static void send(String to, File file) {
         if (sendingTo != null) {
             PhoneClient.popup("Still sending the last photo");

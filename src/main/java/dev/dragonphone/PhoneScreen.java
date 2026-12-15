@@ -45,7 +45,7 @@ public class PhoneScreen extends Screen {
     private static final int SLATE = 0xFF686478;
     private static final int RED = 0xFFD23C46;
 
-    private enum Page {HOME, PEOPLE, CHAT, SETTINGS, CLOCK, COMPASS, LOCK, PICKER, VIEW, GAME, DASH, STORE, SNAKE, HOP, SETUP, MUSIC, ABOUT}
+    private enum Page {HOME, PEOPLE, CHAT, SETTINGS, CLOCK, COMPASS, LOCK, PICKER, VIEW, GAME, DASH, STORE, SNAKE, HOP, SETUP, MUSIC, ABOUT, CAMERA, GALLERY}
 
     private record Button(int x, int y, int w, int h, Runnable action) {
     }
@@ -64,6 +64,8 @@ public class PhoneScreen extends Screen {
     private int setupStep;
     private EditBox input;
     private Identifier viewing;
+    private Page viewBack = Page.CHAT;
+    private File viewingFile;
     private int scroll;
     private int left;
     private int top;
@@ -99,6 +101,7 @@ public class PhoneScreen extends Screen {
     private void open(Page next) {
         dash.release();
         if (next == Page.SETTINGS) settingsTab = 0;
+        if (next == Page.PEOPLE) PhoneClient.missed = 0;
         page = next;
         scroll = 0;
         rebuildWidgets();
@@ -179,6 +182,8 @@ public class PhoneScreen extends Screen {
                 case SETUP -> drawSetup(g);
                 case MUSIC -> drawMusic(g);
                 case ABOUT -> drawAbout(g);
+                case CAMERA -> drawCamera(g);
+                case GALLERY -> drawGallery(g);
             }
         }
 
@@ -292,15 +297,26 @@ public class PhoneScreen extends Screen {
         }
 
         // the dock keeps the everyday apps in reach
-        round(g, left + 5, top + 176, W - 10, 44, 0x70101830);
+        switch (Prefs.style) {
+            case 0 -> round(g, left + 5, top + 176, W - 10, 44, 0xB0202840);
+            case 1 -> {
+                round(g, left + 5, top + 176, W - 10, 44, 0x60FFFFFF);
+                g.fill(left + 9, top + 177, left + W - 9, top + 178, 0x90FFFFFF);
+            }
+            case 2 -> {
+            }
+            default -> round(g, left + 12, top + 178, W - 24, 40, 0xA0101830);
+        }
         icon(g, "call", "Phone", 9, 180, () -> open(Page.PEOPLE));
         icon(g, "msg", "Messages", 38, 180, () -> open(Page.PEOPLE));
-        icon(g, "camera", "Camera", 68, 180, () -> {
-            Held.out = false;
-            onClose();
-            PhoneClient.photoIn = 5;
+        icon(g, "camera", "Camera", 68, 180, () -> open(Page.CAMERA));
+        icon(g, "photos", "Gallery", 97, 180, () -> {
+            galleryOffset = 0;
+            selecting = false;
+            selected.clear();
+            confirmDelete = false;
+            open(Page.GALLERY);
         });
-        icon(g, "photos", "Gallery", 97, 180, () -> Util.getPlatform().openFile(new File(minecraft.gameDirectory, "screenshots")));
         int unread = PhoneClient.UNREAD.values().stream().mapToInt(Integer::intValue).sum();
         if (unread > 0) {
             round(g, left + 53, top + 178, 11, 11, RED);
@@ -495,7 +511,6 @@ public class PhoneScreen extends Screen {
             });
             if (info != null) {
                 app(g, "call", 86, y - top + 4, 16, () -> PhoneClient.send("call", name, ""));
-                app(g, "video", 104, y - top + 4, 16, () -> PhoneClient.send("call", name, "video"));
             } else {
                 small(g, left + 104, y + 4, 16, "x", SLATE, () -> {
                     // forget the contact and its chat, so the row really goes away
@@ -537,8 +552,12 @@ public class PhoneScreen extends Screen {
     }
 
     private void drawView(GuiGraphicsExtractor g) {
-        small(g, left + 6, top + 21, 16, "<", SLATE, () -> open(Page.CHAT));
-        picture(g, viewing, left + 7, top + 78, 116, 65);
+        small(g, left + 6, top + 21, 16, "<", SLATE, () -> open(viewBack));
+        picture(g, viewing, left + 7, top + 60, 116, 65);
+        if (viewingFile != null) {
+            var time = java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(viewingFile.lastModified()), java.time.ZoneId.systemDefault());
+            g.centeredText(font, time.format(DateTimeFormatter.ofPattern("EEE, MMM d  h:mm a", Locale.ENGLISH)), left + W / 2, top + 134, GREY);
+        }
     }
 
     private static final int[] GEMS = {0, 0xFF5AC8FA, 0xFFFF6482, 0xFFFFC446, 0xFF78DC82, 0xFFB482FF};
@@ -941,8 +960,7 @@ public class PhoneScreen extends Screen {
         small(g, left + 6, top + 21, 16, "<", SLATE, () -> open(Page.PEOPLE));
         face(g, chatWith, left + 26, top + 23, 12);
         g.text(font, font.plainSubstrByWidth(chatWith, 42), left + 42, top + 25, WHITE, false);
-        app(g, "call", W - 44, 21, 16, () -> PhoneClient.send("call", chatWith, ""));
-        app(g, "video", W - 26, 21, 16, () -> PhoneClient.send("call", chatWith, "video"));
+        app(g, "call", W - 26, 21, 16, () -> PhoneClient.send("call", chatWith, ""));
 
         app(g, "photos", W - 27, H - 30, 16, () -> {
             Pictures.loadRecent();
@@ -961,6 +979,8 @@ public class PhoneScreen extends Screen {
                 picture(g, message.picture(), px + 2, y + 2, 60, 34);
                 button(px, y, 64, 38, () -> {
                     viewing = message.picture();
+                    viewBack = Page.CHAT;
+                    viewingFile = null;
                     open(Page.VIEW);
                 });
                 continue;
@@ -980,7 +1000,7 @@ public class PhoneScreen extends Screen {
 
     /** During a video call the screen is left empty, so the game shows through it. */
     private boolean seeThrough() {
-        return PhoneClient.video && PhoneClient.callState == CallState.ACTIVE && callShowing();
+        return false;
     }
 
     private boolean showCamera = true;
@@ -1157,8 +1177,12 @@ public class PhoneScreen extends Screen {
                 for (int i = 0; i < Prefs.ACCENTS.length; i++) accentSwatch(g, i, left + 14 + i % 4 * 28, top + 54 + i / 4 * 26, 20);
                 g.text(font, "Wallpaper", left + 10, top + 110, GREY, false);
                 for (int i = 0; i < Wallpaper.FILES.length; i++) wallpaperThumb(g, i, left + 8 + i * 20, top + 122, 18);
-                toggle(g, 160, "24-hour clock", Prefs.clock24, () -> Prefs.clock24 = !Prefs.clock24);
-                toggle(g, 184, "Holiday lights", Prefs.holiday, () -> Prefs.holiday = !Prefs.holiday);
+                small(g, left + 10, top + 158, W - 20, "Style: " + Prefs.STYLE_NAMES[Prefs.style], accent(), () -> {
+                    Prefs.style = (Prefs.style + 1) % Prefs.STYLE_NAMES.length;
+                    Prefs.save();
+                });
+                toggle(g, 178, "24-hour clock", Prefs.clock24, () -> Prefs.clock24 = !Prefs.clock24);
+                toggle(g, 198, "Holiday lights", Prefs.holiday, () -> Prefs.holiday = !Prefs.holiday);
             }
             case 2 -> {
                 g.text(font, "Sounds", left + 30, top + 21, WHITE, false);
@@ -1288,6 +1312,134 @@ public class PhoneScreen extends Screen {
             small(g, left + W - 54, top + 184, 40, "Stop", RED, Music::stop);
         } else {
             g.centeredText(font, "Pick a disc to play", left + W / 2, top + 188, GREY);
+        }
+    }
+
+    // ---- camera and gallery
+
+    private int galleryOffset;
+    private boolean selecting;
+    private boolean confirmDelete;
+    private final java.util.Set<File> selected = new java.util.LinkedHashSet<>();
+
+    private void drawCamera(GuiGraphicsExtractor g) {
+        small(g, left + 6, top + 17, 18, "<", SLATE, () -> open(Page.HOME));
+        g.text(font, "Camera", left + 30, top + 21, WHITE, false);
+        int base = minecraft.options.fov().get();
+        small(g, left + 10, top + 44, W - 20, "Zoom: " + String.format(Locale.ENGLISH, "%.1fx", Camera.effectiveZoom(base)),
+                SLATE, () -> Camera.zoomIndex = (Camera.zoomIndex + 1) % Camera.ZOOMS.length);
+        small(g, left + 10, top + 68, W - 20, "Grid: " + (Camera.grid ? "On" : "Off"), Camera.grid ? accent() : SLATE,
+                () -> Camera.grid = !Camera.grid);
+        int seconds = Camera.TIMERS[Camera.timerIndex];
+        small(g, left + 10, top + 92, W - 20, "Timer: " + (seconds == 0 ? "Off" : seconds + " seconds"), seconds == 0 ? SLATE : accent(),
+                () -> Camera.timerIndex = (Camera.timerIndex + 1) % Camera.TIMERS.length);
+        small(g, left + 10, top + 116, W - 20, "View: " + (Camera.selfie ? "Selfie" : "Back"), Camera.selfie ? accent() : SLATE,
+                () -> Camera.selfie = !Camera.selfie);
+        small(g, left + 10, top + 150, W - 20, "Take photo", RED, () -> {
+            Held.out = false;
+            onClose();
+            Camera.start(minecraft);
+        });
+        paragraph(g, "The photo has no screen clutter. It is saved in your screenshots and shows up in the Gallery.", 12, 176, W - 24, GREY);
+    }
+
+    /** One line of the gallery: a day heading, or up to three photos. */
+    private record GalleryRow(String heading, List<File> photos) {
+    }
+
+    private List<GalleryRow> galleryRows() {
+        File[] files = new File(minecraft.gameDirectory, "screenshots").listFiles((dir, name) -> name.toLowerCase().endsWith(".png"));
+        List<GalleryRow> rows = new ArrayList<>();
+        if (files == null) return rows;
+        java.util.Arrays.sort(files, java.util.Comparator.comparingLong(File::lastModified).reversed());
+        LocalDate today = LocalDate.now();
+        LocalDate day = null;
+        List<File> line = new ArrayList<>();
+        for (File file : files) {
+            LocalDate when = java.time.Instant.ofEpochMilli(file.lastModified()).atZone(java.time.ZoneId.systemDefault()).toLocalDate();
+            if (!when.equals(day)) {
+                if (!line.isEmpty()) rows.add(new GalleryRow(null, line));
+                line = new ArrayList<>();
+                day = when;
+                String name = when.equals(today) ? "Today" : when.equals(today.minusDays(1)) ? "Yesterday"
+                        : when.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.ENGLISH));
+                rows.add(new GalleryRow(name, List.of()));
+            }
+            line.add(file);
+            if (line.size() == 3) {
+                rows.add(new GalleryRow(null, line));
+                line = new ArrayList<>();
+            }
+        }
+        if (!line.isEmpty()) rows.add(new GalleryRow(null, line));
+        return rows;
+    }
+
+    private void drawGallery(GuiGraphicsExtractor g) {
+        small(g, left + 6, top + 17, 18, "<", SLATE, () -> open(Page.HOME));
+        g.text(font, "Gallery", left + 30, top + 21, WHITE, false);
+        small(g, left + W - 44, top + 17, 16, "^", SLATE, () -> galleryOffset = Math.max(0, galleryOffset - 2));
+        small(g, left + W - 26, top + 17, 16, "v", SLATE, () -> galleryOffset += 2);
+
+        List<GalleryRow> rows = galleryRows();
+        galleryOffset = Math.max(0, Math.min(galleryOffset, Math.max(0, rows.size() - 1)));
+        if (rows.isEmpty()) {
+            g.centeredText(font, "No photos yet", left + W / 2, top + 90, WHITE);
+            g.centeredText(font, "Use the Camera app", left + W / 2, top + 104, GREY);
+        }
+        int y = top + 40;
+        for (int i = galleryOffset; i < rows.size() && y < top + 166; i++) {
+            GalleryRow row = rows.get(i);
+            if (row.heading() != null) {
+                g.text(font, row.heading(), left + 8, y + 2, 0xFFD0D0DC, false);
+                y += 13;
+                continue;
+            }
+            for (int c = 0; c < row.photos().size(); c++) {
+                File file = row.photos().get(c);
+                int x = left + 5 + c * 41;
+                g.fill(x, y, x + 38, y + 23, selected.contains(file) ? accent() : 0xC0141022);
+                Identifier thumb = Pictures.thumb(file);
+                if (thumb != null) picture(g, thumb, x + 1, y + 1, 36, 21);
+                if (selected.contains(file)) g.fill(x + 28, y + 2, x + 36, y + 10, WHITE);
+                button(x, y, 38, 23, () -> {
+                    if (selecting) {
+                        if (!selected.remove(file)) selected.add(file);
+                        confirmDelete = false;
+                    } else {
+                        viewing = Pictures.thumb(file);
+                        viewingFile = file;
+                        viewBack = Page.GALLERY;
+                        if (viewing != null) open(Page.VIEW);
+                    }
+                });
+            }
+            y += 26;
+        }
+
+        if (!selecting) {
+            small(g, left + 6, top + 186, 38, "Select", SLATE, () -> selecting = true);
+            small(g, left + 48, top + 186, 76, "Open folder", SLATE,
+                    () -> Util.getPlatform().openFile(new File(minecraft.gameDirectory, "screenshots")));
+        } else {
+            small(g, left + 6, top + 186, 38, "Done", SLATE, () -> {
+                selecting = false;
+                selected.clear();
+                confirmDelete = false;
+            });
+            String label = confirmDelete ? "Sure? Delete " + selected.size() : "Delete " + selected.size();
+            small(g, left + 48, top + 186, 76, label, confirmDelete ? RED : SLATE, () -> {
+                if (selected.isEmpty()) return;
+                if (!confirmDelete) {
+                    confirmDelete = true;
+                    return;
+                }
+                for (File file : selected) {
+                    if (file.delete()) Pictures.forget(file);
+                }
+                selected.clear();
+                confirmDelete = false;
+            });
         }
     }
 

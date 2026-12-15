@@ -45,6 +45,8 @@ public class PhoneClient implements ClientModInitializer {
     public static long callStart;
     /** Whether the current call is a video call. */
     public static boolean video;
+    /** Calls that rang and were not answered, shown as a dot by the hotbar. */
+    public static int missed;
     /** Whether the phone opens by itself when someone calls. */
     public static boolean popOnCall = true;
     public static String notice = "";
@@ -85,6 +87,7 @@ public class PhoneClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             Direct.tick();
             Pictures.tick(client);
+            Camera.tick(client);
             walkWithPhoneOpen(client);
             // tell the server when the phone comes out or goes away, so others can see it
             if (Held.out != toldServer && ClientPlayNetworking.canSend(Net.ToServer.TYPE)) {
@@ -148,7 +151,7 @@ public class PhoneClient implements ClientModInitializer {
     }
 
     public static void send(String action, String target, String text) {
-        if (action.equals("call") && callState == CallState.NONE) video = text.equals("video");
+        if (action.equals("call") && callState == CallState.NONE) video = false;
         if (ClientPlayNetworking.canSend(Net.ToServer.TYPE)) {
             ClientPlayNetworking.send(new Net.ToServer(action, target, text));
         } else {
@@ -184,7 +187,7 @@ public class PhoneClient implements ClientModInitializer {
             case "dialing" -> setCall(CallState.DIALING, other);
             case "ring" -> {
                 setCall(CallState.RINGING, other);
-                video = packet.text().equals("video");
+                video = false;
                 if (popOnCall) Held.takeOut();
                 ringTimer = 0;
                 popup(other + " is calling! Press " + openKey.getTranslatedKeyMessage().getString() + " to answer");
@@ -194,6 +197,7 @@ public class PhoneClient implements ClientModInitializer {
                 callStart = System.currentTimeMillis();
             }
             case "ended" -> {
+                if (callState == CallState.RINGING) missed++;
                 callState = CallState.NONE;
                 popup("Call ended");
             }
@@ -230,6 +234,6 @@ public class PhoneClient implements ClientModInitializer {
     }
 
     private static void play(SoundEvent sound) {
-        if (sounds) Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(sound, 1.0f, Prefs.volume / 100f));
+        if (sounds) Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(sound, Prefs.STYLE_PITCH[Prefs.style], Prefs.volume / 100f));
     }
 }

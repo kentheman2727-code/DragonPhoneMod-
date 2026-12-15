@@ -36,6 +36,7 @@ public final class Held {
     public static void draw(GuiGraphicsExtractor g) {
         Minecraft client = Minecraft.getInstance();
         Waypoint.draw(g);
+        Camera.draw(g);
         if (client.player == null || (phone != null && client.gui.screen() == phone)) return;
         if (!out) {
             slot(g);
@@ -94,6 +95,8 @@ public final class Held {
         g.blit(RenderPipelines.GUI_TEXTURED, Identifier.fromNamespaceAndPath("dragonphone", "textures/item/phone.png"),
                 0, 0, 0, 0, 32, 32, 32, 32);
         g.pose().popMatrix();
-        if (!PhoneClient.UNREAD.isEmpty()) g.fill(x + 16, y + 2, x + 20, y + 6, 0xFFD23C46);
+        // small coloured dots tell you what is new while the phone is put away
+        if (!PhoneClient.UNREAD.isEmpty()) g.fill(x + 15, y + 2, x + 19, y + 6, 0xFF4FA8FF);
+        if (PhoneClient.missed > 0) g.fill(x + 15, y + 8, x + 19, y + 12, 0xFFD23C46);
     }
 }

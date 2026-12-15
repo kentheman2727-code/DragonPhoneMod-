@@ -21,6 +21,10 @@ public final class Prefs {
     /** Show a banner at the top of the screen for messages and calls. */
     public static boolean banners = true;
     public static boolean holiday = true;
+    /** Classic, Aero, Minimalist or Modern: changes the dock and the pitch of the phone sounds. */
+    public static int style;
+    public static final String[] STYLE_NAMES = {"Classic", "Aero", "Minimalist", "Modern"};
+    public static final float[] STYLE_PITCH = {1.0f, 1.3f, 0.8f, 1.1f};
     public static boolean messageSound = true;
     /** Volume of the phone's own sounds and music, 0 to 100. */
     public static int volume = 100;
@@ -51,6 +55,11 @@ public final class Prefs {
         clock24 = Boolean.parseBoolean(values.getProperty("clock24", "true"));
         banners = Boolean.parseBoolean(values.getProperty("banners", "true"));
         holiday = Boolean.parseBoolean(values.getProperty("holiday", "true"));
+        try {
+            style = Math.max(0, Math.min(3, Integer.parseInt(values.getProperty("style", "0"))));
+        } catch (NumberFormatException e) {
+            style = 0;
+        }
         messageSound = Boolean.parseBoolean(values.getProperty("messageSound", "true"));
         volume = Math.max(0, Math.min(100, number(values, "volume", 100)));
         PhoneClient.sounds = Boolean.parseBoolean(values.getProperty("sounds", "true"));
@@ -64,6 +73,7 @@ public final class Prefs {
         values.setProperty("clock24", Boolean.toString(clock24));
         values.setProperty("banners", Boolean.toString(banners));
         values.setProperty("holiday", Boolean.toString(holiday));
+        values.setProperty("style", Integer.toString(style));
         values.setProperty("messageSound", Boolean.toString(messageSound));
         values.setProperty("volume", Integer.toString(volume));
         values.setProperty("sounds", Boolean.toString(PhoneClient.sounds));
