@@ -77,7 +77,7 @@ public class CraftsPlugin extends JavaPlugin implements Listener {
         meta.displayName(Component.text(core.title() + " Core", core.colour()).decoration(TextDecoration.ITALIC, false));
         meta.lore(List.of(
                 Component.text("Sneak and right-click to switch to this ability.", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
-                Component.text("Not used up. Switching has a cooldown.", NamedTextColor.DARK_GRAY).decoration(TextDecoration.ITALIC, false)));
+                Component.text("Swaps with your current ability. Switching has a cooldown.", NamedTextColor.DARK_GRAY).decoration(TextDecoration.ITALIC, false)));
         meta.setItemModel(NamespacedKey.fromString("soulbound:" + core.id()));
         meta.setMaxStackSize(1);
         meta.getPersistentDataContainer().set(tag, PersistentDataType.STRING, core.id());
@@ -104,6 +104,11 @@ public class CraftsPlugin extends JavaPlugin implements Listener {
             player.sendMessage(Component.text("Sneak and right-click to bind this core.", NamedTextColor.GRAY));
             return;
         }
+        String before = currentAbility(player);
+        if (id.equals(before)) {
+            player.sendMessage(Component.text("You already have this ability.", NamedTextColor.GRAY));
+            return;
+        }
         long cooldown = getConfig().getLong("switch-cooldown-seconds", 300) * 1000L;
         long now = System.currentTimeMillis();
         Long last = lastSwitch.get(player.getUniqueId());
@@ -113,9 +118,29 @@ public class CraftsPlugin extends JavaPlugin implements Listener {
             return;
         }
         lastSwitch.put(player.getUniqueId(), now);
-        // the core is not used up: it can be used again after the cooldown to switch abilities
         Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "ability set " + player.getName() + " " + id);
         player.sendMessage(Component.text("You switched to " + id.replace('_', ' ') + ".", NamedTextColor.GOLD));
+        // the core you used turns into a core of the ability you had, in the same slot,
+        // so you (or anyone) can switch back whenever the cooldown allows
+        Core old = before == null ? null : cores.stream().filter(c -> c.id().equals(before)).findFirst().orElse(null);
+        if (old != null && id.equals(currentAbility(player))) {
+            player.getInventory().setItemInMainHand(make(old));
+            player.sendMessage(Component.text("You now hold a " + old.title() + " Core to switch back.", NamedTextColor.GRAY));
+        }
+    }
+
+    /** Asks the Soulbound plugin which ability a player has right now (lower case), or null. */
+    private String currentAbility(Player player) {
+        try {
+            var soulbound = Bukkit.getPluginManager().getPlugin("SoulboundAbilities");
+            var method = soulbound.getClass().getDeclaredMethod("abilityOf", Player.class);
+            method.setAccessible(true);
+            Object ability = method.invoke(soulbound, player);
+            return ability == null ? null : ((Enum<?>) ability).name().toLowerCase();
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            getLogger().warning("Could not read the player's ability: " + e);
+            return null;
+        }
     }
 
     @Override
