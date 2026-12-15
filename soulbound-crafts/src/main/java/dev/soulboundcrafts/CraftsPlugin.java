@@ -32,9 +32,12 @@ public class CraftsPlugin extends JavaPlugin implements Listener {
 
     private final List<Core> cores = new ArrayList<>();
     private NamespacedKey tag;
+    /** When each player last switched, so nobody can spam it. */
+    private final Map<java.util.UUID, Long> lastSwitch = new java.util.HashMap<>();
 
     @Override
     public void onEnable() {
+        saveDefaultConfig();
         tag = new NamespacedKey(this, "core");
         cores.add(new Core("voidwalker", "Voidwalker", NamedTextColor.DARK_PURPLE, new String[]{"EOE", "OPO", "EOE"},
                 Map.of('E', Material.ENDER_PEARL, 'O', Material.OBSIDIAN, 'P', Material.ENDER_EYE)));
@@ -73,8 +76,8 @@ public class CraftsPlugin extends JavaPlugin implements Listener {
         ItemMeta meta = item.getItemMeta();
         meta.displayName(Component.text(core.title() + " Core", core.colour()).decoration(TextDecoration.ITALIC, false));
         meta.lore(List.of(
-                Component.text("Sneak and right-click to take this ability.", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
-                Component.text("It replaces the ability you have now.", NamedTextColor.DARK_GRAY).decoration(TextDecoration.ITALIC, false)));
+                Component.text("Sneak and right-click to switch to this ability.", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                Component.text("Not used up. Switching has a cooldown.", NamedTextColor.DARK_GRAY).decoration(TextDecoration.ITALIC, false)));
         meta.setItemModel(NamespacedKey.fromString("soulbound:" + core.id()));
         meta.setMaxStackSize(1);
         meta.getPersistentDataContainer().set(tag, PersistentDataType.STRING, core.id());
@@ -101,9 +104,18 @@ public class CraftsPlugin extends JavaPlugin implements Listener {
             player.sendMessage(Component.text("Sneak and right-click to bind this core.", NamedTextColor.GRAY));
             return;
         }
-        item.setAmount(item.getAmount() - 1);
+        long cooldown = getConfig().getLong("switch-cooldown-seconds", 300) * 1000L;
+        long now = System.currentTimeMillis();
+        Long last = lastSwitch.get(player.getUniqueId());
+        if (last != null && now - last < cooldown && !player.hasPermission("soulboundcrafts.bypass")) {
+            long left = (cooldown - (now - last) + 999) / 1000;
+            player.sendMessage(Component.text("You can switch again in " + (left / 60) + "m " + (left % 60) + "s.", NamedTextColor.RED));
+            return;
+        }
+        lastSwitch.put(player.getUniqueId(), now);
+        // the core is not used up: it can be used again after the cooldown to switch abilities
         Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "ability set " + player.getName() + " " + id);
-        player.sendMessage(Component.text("The core fades into you.", NamedTextColor.GOLD));
+        player.sendMessage(Component.text("You switched to " + id.replace('_', ' ') + ".", NamedTextColor.GOLD));
     }
 
     @Override

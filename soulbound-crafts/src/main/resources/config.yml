@@ -1,0 +1,3 @@
+# How many seconds a player must wait between switching abilities with a core.
+switch-cooldown-seconds: 300
+# Players with the permission soulboundcrafts.bypass (ops can give it) skip the cooldown.

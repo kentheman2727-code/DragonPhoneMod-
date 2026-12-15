@@ -8,3 +8,7 @@ commands:
   cores:
     description: Show how to craft each Ability Core
     usage: /cores
+permissions:
+  soulboundcrafts.bypass:
+    description: Skip the switch cooldown
+    default: false
