@@ -36,7 +36,7 @@ public final class Camera {
         if (active || client.player == null) return;
         savedFov = client.options.fov().get();
         savedView = client.options.getCameraType();
-        savedHide = client.options.hideGui;
+        savedHide = client.gui.hud.isHidden();
         active = true;
         client.options.fov().set(Math.max(30, Math.round(savedFov / ZOOMS[zoomIndex])));
         if (selfie) client.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
@@ -52,7 +52,7 @@ public final class Camera {
         if (countdown > 0) {
             if (--countdown == 0) {
                 countdown = -1;
-                client.options.hideGui = true;
+                if (!client.gui.hud.isHidden()) client.gui.hud.toggle();
                 shot = 3;
             }
         } else if (shot > 0) {
@@ -74,7 +74,7 @@ public final class Camera {
         active = false;
         client.options.fov().set(savedFov);
         client.options.setCameraType(savedView);
-        client.options.hideGui = savedHide;
+        if (client.gui.hud.isHidden() != savedHide) client.gui.hud.toggle();
         countdown = -1;
         shot = 0;
         waiting = 0;
