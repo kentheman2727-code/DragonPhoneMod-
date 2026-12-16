@@ -51,6 +51,20 @@ public final class Camera {
         client.options.setCameraType(previewView);
     }
 
+    private static CameraType callSaved;
+
+    /** Turns the view round so the game camera faces you, for the phone's video call. */
+    public static void callSelfie(Minecraft client) {
+        if (callSaved == null) callSaved = client.options.getCameraType();
+        client.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
+    }
+
+    public static void endCallView(Minecraft client) {
+        if (callSaved == null) return;
+        client.options.setCameraType(callSaved);
+        callSaved = null;
+    }
+
     public static boolean busy() {
         return active;
     }
