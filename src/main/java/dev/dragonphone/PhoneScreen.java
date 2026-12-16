@@ -1099,54 +1099,87 @@ public class PhoneScreen extends Screen {
         g.pose().popMatrix();
     }
 
+    private boolean nearby(String name) {
+        return minecraft.level.players().stream().anyMatch(p -> p.getScoreboardName().equalsIgnoreCase(name));
+    }
+
+    /** A coloured circle with the first letter of the name, shown while there is no picture of the person. */
+    private void letterAvatar(GuiGraphicsExtractor g, String name, int cx, int cy, int r) {
+        int[] colours = {0xFFC9806B, 0xFF6B9AC9, 0xFF8BC96B, 0xFFB06BC9, 0xFFC9B46B, 0xFF6BC9B8};
+        disc(g, left + cx, top + cy, r, colours[Math.floorMod(name.toLowerCase(Locale.ROOT).hashCode(), colours.length)]);
+        g.pose().pushMatrix();
+        g.pose().translate(left + cx, top + cy);
+        float scale = r / 6f;
+        g.pose().scale(scale, scale);
+        g.centeredText(font, name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase(Locale.ROOT), 0, -4, WHITE);
+        g.pose().popMatrix();
+    }
+
+    private void tiny(GuiGraphicsExtractor g, String text, int cx, int y, int colour) {
+        g.pose().pushMatrix();
+        g.pose().translate(left + cx, top + y);
+        g.pose().scale(0.7f, 0.7f);
+        g.centeredText(font, text, 0, 0, colour);
+        g.pose().popMatrix();
+    }
+
     private void drawCall(GuiGraphicsExtractor g) {
         String name = PhoneClient.callWith;
         int middle = left + W / 2;
-        boolean video = PhoneClient.video;
         CallState state = PhoneClient.callState;
-        boolean live = video && state == CallState.ACTIVE;
-
-        // everything under the status bar
-        if (!live) {
-            screenFill(g, 20, H - 5, 0xF01C2430, 0xF00E121A);
-        }
         String me = minecraft.player.getScoreboardName();
-        if (live) {
-            String middlePerson = flipped ? me : name;
-            if (minecraft.level.players().stream().anyMatch(p -> p.getScoreboardName().equalsIgnoreCase(middlePerson))) {
-                person(g, middlePerson, 10, 40, W - 10, 150, 50);
-            }
-            if (showCamera) {
-                g.fill(left + 85, top + 23, left + 121, top + 73, WHITE);
-                g.fill(left + 86, top + 24, left + 120, top + 72, 0xC0101418);
-                person(g, flipped ? name : me, 86, 24, 120, 72, 21);
-            }
-            title(g, name, 46, 26, 70);
-        } else {
-            title(g, name, W / 2, 34, W - 24);
-            String status = state == CallState.DIALING ? "Calling..." : video ? "Video call" : "Voice call";
-            g.centeredText(font, status, middle, top + 52, GREY);
-            face(g, name, middle - 24, top + 70, 48);
-        }
+        screenFill(g, 20, H - 5, 0xFF1A2236, 0xFF0D121C);
 
-        if (state == CallState.RINGING) {
-            control(g, "end", "Decline", 18, 176, 30, () -> PhoneClient.send("hangup", "", ""));
-            control(g, video ? "accept" : "accept_voice", "Accept", W - 48, 176, 30, () -> PhoneClient.send("answer", "", ""));
-            return;
-        }
         if (state == CallState.ACTIVE) {
-            boolean muted = VoiceControls.muted();
-            boolean deaf = VoiceControls.deafened();
-            control(g, muted ? "mic_off" : "mic", "mute", 9, 154, 20, VoiceControls::toggleMute);
-            control(g, deaf ? "speaker_off" : "speaker", "speaker", video ? 32 : 55, 154, 20, VoiceControls::toggleSpeaker);
-            if (video) {
-                control(g, showCamera ? "cam" : "cam_off", "camera", 55, 154, 20, () -> showCamera = !showCamera);
-                control(g, "flip", "flip", 78, 154, 20, () -> flipped = !flipped);
+            title(g, name, W / 2, 26, W - 24);
+            long seconds = (System.currentTimeMillis() - PhoneClient.callStart) / 1000;
+            g.centeredText(font, String.format("%02d:%02d", seconds / 60, seconds % 60), middle, top + 40, GREY);
+
+            // the big picture: the other person, or you after Flip
+            round(g, left + 8, top + 52, W - 16, 98, 0xFF202A40);
+            String big = flipped ? me : name;
+            String small = flipped ? name : me;
+            if ((big.equals(me) ? showCamera : true) && nearby(big)) {
+                person(g, big, 9, 53, W - 9, 149, 58);
+            } else {
+                letterAvatar(g, big, W / 2, 94, 15);
+                tiny(g, big.equals(me) ? "Camera paused" : "Out of view", W / 2, 116, GREY);
             }
-            control(g, "chat", "message", 101, 154, 20, () -> {
+            // you (or them) in the little window
+            if (!small.equals(me) || showCamera) {
+                int x1 = W - 14 - 40;
+                int y1 = 117;
+                g.fill(left + x1 - 1, top + y1 - 1, left + x1 + 41, top + y1 + 29, 0xFF8A93A8);
+                g.fill(left + x1, top + y1, left + x1 + 40, top + y1 + 28, 0xFF10151F);
+                if (nearby(small)) {
+                    person(g, small, x1, y1, x1 + 40, y1 + 28, 13);
+                } else {
+                    letterAvatar(g, small, x1 + 20, y1 + 14, 8);
+                }
+            }
+            boolean deaf = VoiceControls.deafened();
+            app(g, deaf ? "speaker_off" : "speaker", 12, 56, 12, VoiceControls::toggleSpeaker);
+            app(g, "chat", W - 24, 56, 12, () -> {
                 chatWith = name;
                 open(Page.CHAT);
             });
+
+            boolean muted = VoiceControls.muted();
+            control(g, showCamera ? "cam" : "cam_off", "Camera", 9, 164, 22, () -> showCamera = !showCamera);
+            control(g, "flip", "Flip", 39, 164, 22, () -> flipped = !flipped);
+            control(g, muted ? "mic_off" : "mic", "Mute", 69, 164, 22, VoiceControls::toggleMute);
+            control(g, "end", "Hang up", 99, 164, 22, () -> PhoneClient.send("hangup", "", ""));
+            return;
+        }
+
+        title(g, name, W / 2, 34, W - 24);
+        String status = state == CallState.DIALING ? "Calling..." : "Incoming call";
+        g.centeredText(font, status, middle, top + 52, GREY);
+        face(g, name, middle - 24, top + 70, 48);
+        if (state == CallState.RINGING) {
+            control(g, "end", "Decline", 18, 176, 30, () -> PhoneClient.send("hangup", "", ""));
+            control(g, "accept_voice", "Accept", W - 48, 176, 30, () -> PhoneClient.send("answer", "", ""));
+            return;
         }
         control(g, "end", "end", W / 2 - 14, 186, 28, () -> PhoneClient.send("hangup", "", ""));
     }
