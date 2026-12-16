@@ -100,6 +100,11 @@ public class PhoneScreen extends Screen {
 
     private void open(Page next) {
         dash.release();
+        if (page == Page.CAMERA && next != Page.CAMERA) Camera.endPreview(minecraft);
+        if (next == Page.CAMERA) {
+            Camera.preview(minecraft);
+            Pictures.loadRecent();
+        }
         if (next == Page.SETTINGS) settingsTab = 0;
         if (next == Page.PEOPLE) PhoneClient.missed = 0;
         page = next;
@@ -117,6 +122,12 @@ public class PhoneScreen extends Screen {
         g.fill(left - 2, top + 70, left, top + 94, 0xFF6E707C);
         g.fill(left + W + 2, top + 66, left + W + 5, top + 100, 0xFF6E707C);
         drawBody(g);
+    }
+
+    @Override
+    public void removed() {
+        Camera.endPreview(minecraft);
+        super.removed();
     }
 
     boolean typing() {
@@ -146,6 +157,10 @@ public class PhoneScreen extends Screen {
         hoverX = mouseX - left;
         hoverY = mouseY - top;
         buttons.clear();
+        if (page == Page.CAMERA && !callShowing()) {
+            screenFill(g, 0, 36, 0xFF0B0B10, 0xFF0B0B10);
+            screenFill(g, 150, H, 0xFF0B0B10, 0xFF0B0B10);
+        }
         String time = LocalTime.now().format(DateTimeFormatter.ofPattern(Prefs.clock24 ? "H:mm" : "h:mm", Locale.ENGLISH));
         g.text(font, time, left + 10, top + 8, WHITE, false);
         // pill in the middle, green with a timer while on a call
@@ -1020,7 +1035,7 @@ public class PhoneScreen extends Screen {
 
     /** During a video call the screen is left empty, so the game shows through it. */
     private boolean seeThrough() {
-        return false;
+        return page == Page.CAMERA && !callShowing();
     }
 
     private boolean showCamera = true;
@@ -1352,25 +1367,76 @@ public class PhoneScreen extends Screen {
     private boolean confirmDelete;
     private final java.util.Set<File> selected = new java.util.LinkedHashSet<>();
 
+    private static void disc(GuiGraphicsExtractor g, int cx, int cy, int r, int colour) {
+        for (int dy = -r; dy <= r; dy++) {
+            int half = (int) Math.round(Math.sqrt(r * r - dy * dy + r * 0.5));
+            g.fill(cx - half, cy + dy, cx + half, cy + dy + 1, colour);
+        }
+    }
+
+    /** The camera app: the game shows through the middle of the phone, like a real viewfinder. */
     private void drawCamera(GuiGraphicsExtractor g) {
-        small(g, left + 6, top + 17, 18, "<", SLATE, () -> open(Page.HOME));
-        g.text(font, "Camera", left + 30, top + 21, WHITE, false);
-        int base = minecraft.options.fov().get();
-        small(g, left + 10, top + 44, W - 20, "Zoom: " + String.format(Locale.ENGLISH, "%.1fx", Camera.effectiveZoom(base)),
-                SLATE, () -> Camera.zoomIndex = (Camera.zoomIndex + 1) % Camera.ZOOMS.length);
-        small(g, left + 10, top + 68, W - 20, "Grid: " + (Camera.grid ? "On" : "Off"), Camera.grid ? accent() : SLATE,
-                () -> Camera.grid = !Camera.grid);
+        small(g, left + 6, top + 19, 18, "<", SLATE, () -> open(Page.HOME));
+        g.text(font, "Camera", left + 28, top + 23, WHITE, false);
         int seconds = Camera.TIMERS[Camera.timerIndex];
-        small(g, left + 10, top + 92, W - 20, "Timer: " + (seconds == 0 ? "Off" : seconds + " seconds"), seconds == 0 ? SLATE : accent(),
-                () -> Camera.timerIndex = (Camera.timerIndex + 1) % Camera.TIMERS.length);
-        small(g, left + 10, top + 116, W - 20, "View: " + (Camera.selfie ? "Selfie" : "Back"), Camera.selfie ? accent() : SLATE,
-                () -> Camera.selfie = !Camera.selfie);
-        small(g, left + 10, top + 150, W - 20, "Take photo", RED, () -> {
+        round(g, left + W - 36, top + 19, 30, 14, seconds == 0 ? SLATE : accent());
+        g.centeredText(font, seconds == 0 ? "Timer" : seconds + "s", left + W - 21, top + 22, WHITE);
+        button(left + W - 36, top + 19, 30, 14, () -> Camera.timerIndex = (Camera.timerIndex + 1) % Camera.TIMERS.length);
+        round(g, left + W - 68, top + 19, 28, 14, Camera.grid ? accent() : SLATE);
+        g.centeredText(font, "Grid", left + W - 54, top + 22, WHITE);
+        button(left + W - 68, top + 19, 28, 14, () -> Camera.grid = !Camera.grid);
+
+        // the window to look through
+        int vx = left + 5;
+        int vy = top + 37;
+        int vw = W - 10;
+        int vh = 112;
+        if (Camera.grid) {
+            for (int i = 1; i < 3; i++) {
+                g.fill(vx + vw * i / 3, vy, vx + vw * i / 3 + 1, vy + vh, 0x70FFFFFF);
+                g.fill(vx, vy + vh * i / 3, vx + vw, vy + vh * i / 3 + 1, 0x70FFFFFF);
+            }
+        }
+        int base = minecraft.options.fov().get();
+        String zoom = String.format(Locale.ENGLISH, "%.1fx", Camera.effectiveZoom(Camera.previewBase(base)));
+        round(g, left + W / 2 - 18, vy + vh - 18, 36, 13, 0xB0000000);
+        g.centeredText(font, zoom, left + W / 2, vy + vh - 15, WHITE);
+        button(left + W / 2 - 18, vy + vh - 18, 36, 13, () -> {
+            Camera.zoomIndex = (Camera.zoomIndex + 1) % Camera.ZOOMS.length;
+            Camera.preview(minecraft);
+        });
+
+        // controls
+        g.centeredText(font, "PHOTO", left + W / 2, top + 155, WHITE);
+        g.fill(left + W / 2 - 14, top + 165, left + W / 2 + 14, top + 166, accent());
+        int cx = left + W / 2;
+        int cy = top + 192;
+        disc(g, cx, cy, 16, WHITE);
+        disc(g, cx, cy, 14, 0xFF0B0B10);
+        disc(g, cx, cy, 12, WHITE);
+        button(cx - 16, cy - 16, 32, 32, () -> {
             Held.out = false;
             onClose();
             Camera.start(minecraft);
         });
-        paragraph(g, "The photo has no screen clutter. It is saved in your screenshots and shows up in the Gallery.", 12, 176, W - 24, GREY);
+        // newest photo, opens the gallery
+        int gx = left + 14;
+        g.fill(gx - 1, cy - 14, gx + 27, cy + 14, 0xFF5A5A66);
+        g.fill(gx, cy - 13, gx + 26, cy + 13, 0xFF1A1A22);
+        for (var entry : Pictures.RECENT.entrySet()) {
+            if (entry.getValue() != null) picture(g, entry.getValue(), gx, cy - 13, 26, 26);
+            break;
+        }
+        button(gx - 1, cy - 14, 28, 28, () -> open(Page.GALLERY));
+        // flip between the back view and the selfie view
+        int fx = left + W - 26;
+        disc(g, fx, cy, 12, Camera.selfie ? accent() : 0xFF2A2A34);
+        g.centeredText(font, "Flip", fx, cy - 4, WHITE);
+        button(fx - 12, cy - 12, 24, 24, () -> {
+            Camera.selfie = !Camera.selfie;
+            Camera.preview(minecraft);
+        });
+        g.centeredText(font, "Saved in Gallery", left + W / 2, top + 216, GREY);
     }
 
     /** One line of the gallery: a day heading, or up to three photos. */

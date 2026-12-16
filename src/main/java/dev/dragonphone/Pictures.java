@@ -140,7 +140,14 @@ public final class Pictures {
             for (int y = 0; y < h; y++) image.setPixel(x, y, 0xFF000000 | picture.getRGB(x, y));
         }
         Identifier id = Identifier.fromNamespaceAndPath("dragonphone", "photo/" + UUID.randomUUID().toString().substring(0, 8));
-        Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(id::toString, image));
+        // smooth sampling, so a big photo shown small is blended instead of jagged
+        DynamicTexture texture = new DynamicTexture(id::toString, image) {
+            {
+                this.sampler = com.mojang.blaze3d.systems.RenderSystem.getSamplerCache()
+                        .getClampToEdge(com.mojang.blaze3d.textures.FilterMode.LINEAR);
+            }
+        };
+        Minecraft.getInstance().getTextureManager().register(id, texture);
         return id;
     }
 

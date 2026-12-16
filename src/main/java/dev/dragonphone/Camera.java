@@ -22,6 +22,35 @@ public final class Camera {
     private static CameraType savedView;
     private static boolean savedHide;
 
+    private static boolean previewing;
+    private static int previewFov;
+    private static CameraType previewView;
+
+    /** The normal field of view, even while the camera app is zoomed. */
+    public static int previewBase(int current) {
+        return previewing ? previewFov : current;
+    }
+
+    /** While the camera app is open: shows the zoom and the selfie view live, so the viewfinder is what you will get. */
+    public static void preview(Minecraft client) {
+        if (active || client.player == null) return;
+        if (!previewing) {
+            previewing = true;
+            previewFov = client.options.fov().get();
+            previewView = client.options.getCameraType();
+        }
+        client.options.fov().set(Math.max(30, Math.round(previewFov / ZOOMS[zoomIndex])));
+        client.options.setCameraType(selfie ? CameraType.THIRD_PERSON_FRONT : previewView);
+    }
+
+    /** Puts the view back how it was when the camera app is left. */
+    public static void endPreview(Minecraft client) {
+        if (!previewing) return;
+        previewing = false;
+        client.options.fov().set(previewFov);
+        client.options.setCameraType(previewView);
+    }
+
     public static boolean busy() {
         return active;
     }
