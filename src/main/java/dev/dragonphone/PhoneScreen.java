@@ -160,6 +160,9 @@ public class PhoneScreen extends Screen {
         if (page == Page.CAMERA && !callShowing()) {
             screenFill(g, 0, 36, 0xFF0B0B10, 0xFF0B0B10);
             screenFill(g, 150, H, 0xFF0B0B10, 0xFF0B0B10);
+        } else if (callShowing() && PhoneClient.callState == CallState.ACTIVE) {
+            screenFill(g, 0, 50, 0xFF1A2236, 0xFF161D2E);
+            screenFill(g, 150, H, 0xFF141A29, 0xFF0D121C);
         }
         String time = LocalTime.now().format(DateTimeFormatter.ofPattern(Prefs.clock24 ? "H:mm" : "h:mm", Locale.ENGLISH));
         g.text(font, time, left + 10, top + 8, WHITE, false);
@@ -1035,7 +1038,8 @@ public class PhoneScreen extends Screen {
 
     /** During a video call the screen is left empty, so the game shows through it. */
     private boolean seeThrough() {
-        return page == Page.CAMERA && !callShowing();
+        if (callShowing()) return PhoneClient.callState == CallState.ACTIVE;
+        return page == Page.CAMERA;
     }
 
     private boolean showCamera = true;
@@ -1128,37 +1132,45 @@ public class PhoneScreen extends Screen {
         int middle = left + W / 2;
         CallState state = PhoneClient.callState;
         String me = minecraft.player.getScoreboardName();
-        screenFill(g, 20, H - 5, 0xFF1A2236, 0xFF0D121C);
+        if (state != CallState.ACTIVE) screenFill(g, 20, H - 5, 0xFF1A2236, 0xFF0D121C);
 
         if (state == CallState.ACTIVE) {
             title(g, name, W / 2, 26, W - 24);
             long seconds = (System.currentTimeMillis() - PhoneClient.callStart) / 1000;
             g.centeredText(font, String.format("%02d:%02d", seconds / 60, seconds % 60), middle, top + 40, GREY);
 
-            // the big picture: the other person, or you after Flip
-            round(g, left + 8, top + 52, W - 16, 98, 0xFF202A40);
-            String big = flipped ? me : name;
-            String small = flipped ? name : me;
-            if ((big.equals(me) ? showCamera : true) && nearby(big)) {
-                person(g, big, 9, 53, W - 9, 149, 58);
-            } else {
-                letterAvatar(g, big, W / 2, 94, 15);
-                tiny(g, big.equals(me) ? "Camera paused" : "Out of view", W / 2, 116, GREY);
+            // the middle of the phone is a window onto the game, like the camera app
+            // (Flip swaps it with the little window, which then shows the other person large)
+            if (flipped) {
+                g.fill(left + 5, top + 50, left + W - 5, top + 150, 0xFF202A40);
+                if (nearby(name)) {
+                    person(g, name, 9, 53, W - 9, 149, 58);
+                } else {
+                    letterAvatar(g, name, W / 2, 94, 15);
+                    tiny(g, "Out of view", W / 2, 116, GREY);
+                }
             }
-            // you (or them) in the little window
-            if (!small.equals(me) || showCamera) {
-                int x1 = W - 14 - 40;
+            if (showCamera || flipped) {
+                int x1 = W - 10 - 40;
                 int y1 = 117;
                 g.fill(left + x1 - 1, top + y1 - 1, left + x1 + 41, top + y1 + 29, 0xFF8A93A8);
-                g.fill(left + x1, top + y1, left + x1 + 40, top + y1 + 28, 0xFF10151F);
-                if (nearby(small)) {
-                    person(g, small, x1, y1, x1 + 40, y1 + 28, 13);
+                if (!flipped) {
+                    g.fill(left + x1, top + y1, left + x1 + 40, top + y1 + 28, 0xFF10151F);
+                    if (nearby(name)) {
+                        person(g, name, x1, y1, x1 + 40, y1 + 28, 13);
+                    } else {
+                        letterAvatar(g, name, x1 + 20, y1 + 14, 8);
+                    }
                 } else {
-                    letterAvatar(g, small, x1 + 20, y1 + 14, 8);
+                    g.fill(left + x1, top + y1, left + x1 + 40, top + y1 + 28, 0xFF10151F);
+                    tiny(g, "Game view", x1 + 20, y1 + 10, GREY);
+                    tiny(g, "(Flip back)", x1 + 20, y1 + 18, GREY);
                 }
             }
             boolean deaf = VoiceControls.deafened();
+            disc(g, left + 18, top + 62, 8, 0xA0000000);
             app(g, deaf ? "speaker_off" : "speaker", 12, 56, 12, VoiceControls::toggleSpeaker);
+            disc(g, left + W - 18, top + 62, 8, 0xA0000000);
             app(g, "chat", W - 24, 56, 12, () -> {
                 chatWith = name;
                 open(Page.CHAT);
