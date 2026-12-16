@@ -18,4 +18,4 @@ jobs:
           M=$(find ~/.gradle -name 'minecraft-merged-deobf-26.2.jar' | head -1)
           echo "@@USING $M"
           unzip -l "$M" | grep -iE "Avatar.*Render|PlayerRender|ItemInHandLayer|HumanoidRenderState|ArmedEntityRenderState|ItemStackRenderState" | awk '{print "@@" $4}'
-          for c in net.minecraft.client.renderer.texture.DynamicTexture net.minecraft.client.renderer.texture.AbstractTexture net.minecraft.client.gui.screens.Screen; do echo "@@== $c"; javap -p -cp "$M" $c | grep -E "Filter|Sampler|Blur|removed|void close" | sed 's/^/@@/'; done
+          for c in com.mojang.blaze3d.systems.SamplerCache net.minecraft.client.renderer.texture.DynamicTexture; do echo "@@== $c"; javap -p -cp "$M" $c | grep -E "public|protected" | sed 's/^/@@/'; done
