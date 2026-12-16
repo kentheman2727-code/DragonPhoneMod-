@@ -11,6 +11,8 @@ public final class Held {
     /** One phone, so it keeps its page whether it is in your hand or open. */
     private static PhoneScreen phone;
     public static boolean out;
+    /** Set for a moment so a picture of the game can be taken without the phone in it (video calls). */
+    public static boolean suppress;
     private static long since;
     // sway: how far the phone has drifted and leaned, eased toward where the camera is turning
     private static float lastYaw, lastPitch, lastX, lastZ, swayX, swayY, tilt, bob, bobPhase;
@@ -37,6 +39,7 @@ public final class Held {
         Minecraft client = Minecraft.getInstance();
         Waypoint.draw(g);
         Camera.draw(g);
+        if (suppress) return;
         if (client.player == null || (phone != null && client.gui.screen() == phone)) return;
         if (!out) {
             slot(g);

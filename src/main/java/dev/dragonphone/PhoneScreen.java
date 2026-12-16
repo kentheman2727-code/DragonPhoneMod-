@@ -115,6 +115,7 @@ public class PhoneScreen extends Screen {
     /** Draws the phone itself from its picture, at double size. */
     @Override
     public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+        if (Held.suppress) return;
         float left1 = 1 - Math.min(1f, (System.currentTimeMillis() - openedAt) / 250f);
         int rest = (height - H) / 2;
         top = rest + (int) (left1 * left1 * (height - rest));
@@ -158,6 +159,7 @@ public class PhoneScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+        if (Held.suppress) return;
         hoverX = mouseX - left;
         hoverY = mouseY - top;
         buttons.clear();
@@ -1140,7 +1142,12 @@ public class PhoneScreen extends Screen {
         if (state != CallState.ACTIVE) screenFill(g, 20, H - 5, 0xFF1A2236, 0xFF0D121C);
 
         if (state == CallState.ACTIVE) {
-            // the whole screen is the live game; Flip turns the view round to face you
+            // the whole screen is the live game, or your friend's camera when they have it on
+            boolean theirCam = PhoneClient.remoteCam && PhoneClient.remoteFrame != null;
+            if (theirCam) {
+                picture(g, PhoneClient.remoteFrame, left + 6, top + 20, W - 12, H - 41);
+                screenFill(g, H - 21, H - 5, 0xFF141A29, 0xFF0D121C);
+            }
             long seconds = (System.currentTimeMillis() - PhoneClient.callStart) / 1000;
             round(g, left + 30, top + 21, 52, 24, 0x90000000);
             g.pose().pushMatrix();
@@ -1160,25 +1167,37 @@ public class PhoneScreen extends Screen {
             disc(g, left + 15, top + 55, 9, 0x90000000);
             app(g, VoiceControls.deafened() ? "speaker_off" : "speaker", 9, 49, 12, VoiceControls::toggleSpeaker);
 
-            // the other person, small in the corner
+            // the other person, small in the corner (or you, while they show their camera)
             int x1 = W - 46;
             int y1 = 24;
             g.fill(left + x1 - 1, top + y1 - 1, left + x1 + 41, top + y1 + 53, 0xFFE8EAF2);
             g.fill(left + x1, top + y1, left + x1 + 40, top + y1 + 52, 0xFF10151F);
-            if (nearby(name)) {
-                person(g, name, x1, y1, x1 + 40, y1 + 52, 22);
+            String shown = theirCam ? minecraft.player.getScoreboardName() : name;
+            if (theirCam && !PhoneClient.camOn) {
+                letterAvatar(g, shown, x1 + 20, y1 + 22, 11);
+                tiny(g, "Cam off", x1 + 20, y1 + 40, GREY);
+            } else if (nearby(shown)) {
+                person(g, shown, x1, y1, x1 + 40, y1 + 52, 22);
             } else {
-                letterAvatar(g, name, x1 + 20, y1 + 26, 11);
+                letterAvatar(g, shown, x1 + 20, y1 + 22, 11);
+                tiny(g, "Cam off", x1 + 20, y1 + 40, GREY);
             }
 
             boolean muted = VoiceControls.muted();
-            app(g, "flip", 22, 190, 28, () -> {
+            app(g, PhoneClient.camOn ? "cam" : "cam_off", 7, 187, 26, () -> {
+                if (!PhoneClient.videoPossible()) {
+                    PhoneClient.popup("Video needs the Dragon Phone mod on the server");
+                    return;
+                }
+                PhoneClient.setCamera(!PhoneClient.camOn);
+            });
+            app(g, "flip", 37, 187, 26, () -> {
                 flipped = !flipped;
                 if (flipped) Camera.callSelfie(minecraft);
                 else Camera.endCallView(minecraft);
             });
-            app(g, "end", 51, 187, 28, () -> PhoneClient.send("hangup", "", ""));
-            app(g, muted ? "mic_off" : "mic", 80, 190, 28, VoiceControls::toggleMute);
+            app(g, "end", 67, 187, 26, () -> PhoneClient.send("hangup", "", ""));
+            app(g, muted ? "mic_off" : "mic", 97, 187, 26, VoiceControls::toggleMute);
             return;
         }
 

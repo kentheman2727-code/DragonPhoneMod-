@@ -92,6 +92,7 @@ public class PhoneClient implements ClientModInitializer {
             Direct.tick();
             Pictures.tick(client);
             Camera.tick(client);
+            videoTick(client);
             walkWithPhoneOpen(client);
             // tell the server when the phone comes out or goes away, so others can see it
             if (Held.out != toldServer && ClientPlayNetworking.canSend(Net.ToServer.TYPE)) {
@@ -179,6 +180,24 @@ public class PhoneClient implements ClientModInitializer {
                 if (Prefs.messageSound) play(SoundEvents.NOTE_BLOCK_CHIME.value());
             }
             case "photo" -> Pictures.whole(other, packet.text());
+            case "cam" -> {
+                boolean on = packet.text().equals("on");
+                if (on && !remoteCam) popup(other + " turned on their camera");
+                remoteCam = on;
+                if (!on) dropFrame();
+            }
+            case "frame" -> {
+                try {
+                    Identifier made = Pictures.frame(java.util.Base64.getDecoder().decode(packet.text()));
+                    if (made != null) {
+                        dropFrame();
+                        remoteFrame = made;
+                        remoteCam = true;
+                        lastFrameAt = System.currentTimeMillis();
+                    }
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
             case "live" -> {
                 String[] part = packet.text().split("\\|");
                 if (part.length == 4) {
@@ -229,6 +248,104 @@ public class PhoneClient implements ClientModInitializer {
 
     public static List<Message> chat(String name) {
         return CHATS.computeIfAbsent(name, key -> new ArrayList<>());
+    }
+
+    /** My camera is on, so my friend sees what I see. */
+    public static boolean camOn;
+    /** My friend's camera is on. */
+    public static boolean remoteCam;
+    /** The newest picture from my friend's camera. */
+    public static Identifier remoteFrame;
+    private static long lastFrameAt;
+    private static int frameTimer = 100;
+    private static boolean snapping;
+
+    private static void dropFrame() {
+        if (remoteFrame != null) Minecraft.getInstance().getTextureManager().release(remoteFrame);
+        remoteFrame = null;
+    }
+
+    public static void setCamera(boolean on) {
+        camOn = on;
+        frameTimer = 100;
+        send("cam", "", on ? "on" : "off");
+    }
+
+    static boolean videoPossible() {
+        return ClientPlayNetworking.canSend(Net.ToServer.TYPE);
+    }
+
+    private static void videoTick(Minecraft client) {
+        if (callState != CallState.ACTIVE) {
+            if (camOn || remoteCam || remoteFrame != null) {
+                camOn = false;
+                remoteCam = false;
+                dropFrame();
+            }
+            Held.suppress = false;
+            return;
+        }
+        if (Held.suppress) {
+            // the last picture on screen had no phone in it, so take it now
+            Held.suppress = false;
+            snap(client);
+            return;
+        }
+        if (camOn && !snapping && ++frameTimer >= 15 && videoPossible() && client.player != null) {
+            frameTimer = 0;
+            Held.suppress = true;
+        }
+        if (remoteCam && lastFrameAt != 0 && System.currentTimeMillis() - lastFrameAt > 6000) {
+            remoteCam = false;
+            dropFrame();
+        }
+    }
+
+    /** Shrinks what the game is showing into a small portrait picture and sends it to my friend. */
+    private static void snap(Minecraft client) {
+        snapping = true;
+        net.minecraft.client.Screenshot.takeScreenshot(client.gameRenderer.mainRenderTarget(), image -> {
+            java.awt.image.BufferedImage out = null;
+            try {
+                int sw = image.getWidth();
+                int sh = image.getHeight();
+                int cw = Math.min(sw, (int) (sh * 0.6f));
+                int x0 = (sw - cw) / 2;
+                out = new java.awt.image.BufferedImage(90, 150, java.awt.image.BufferedImage.TYPE_INT_RGB);
+                for (int ty = 0; ty < 150; ty++) {
+                    for (int tx = 0; tx < 90; tx++) {
+                        int r = 0;
+                        int gr = 0;
+                        int b = 0;
+                        for (int i = 0; i < 3; i++) {
+                            for (int j = 0; j < 3; j++) {
+                                int sx = x0 + (int) ((tx + (i + 0.5f) / 3f) * cw / 90f);
+                                int sy = (int) ((ty + (j + 0.5f) / 3f) * sh / 150f);
+                                int argb = image.getPixel(Math.min(sx, sw - 1), Math.min(sy, sh - 1));
+                                r += argb >> 16 & 255;
+                                gr += argb >> 8 & 255;
+                                b += argb & 255;
+                            }
+                        }
+                        out.setRGB(tx, ty, (r / 9) << 16 | (gr / 9) << 8 | b / 9);
+                    }
+                }
+            } finally {
+                image.close();
+            }
+            java.awt.image.BufferedImage done = out;
+            try {
+                byte[] jpeg = Pictures.jpeg(done, 0.55f);
+                client.execute(() -> {
+                    snapping = false;
+                    if (camOn && callState == CallState.ACTIVE) {
+                        send("frame", "", java.util.Base64.getEncoder().encodeToString(jpeg));
+                    }
+                });
+            } catch (java.io.IOException e) {
+                client.execute(() -> snapping = false);
+            }
+        });
     }
 
     private static void setCall(CallState state, String other) {

@@ -151,6 +151,11 @@ public final class Pictures {
         return id;
     }
 
+    /** One picture of a friend's camera during a video call. */
+    static Identifier frame(byte[] jpeg) {
+        return texture(jpeg);
+    }
+
     static Identifier localCopy(byte[] jpeg) {
         return texture(jpeg);
     }
@@ -195,7 +200,7 @@ public final class Pictures {
         return result;
     }
 
-    private static byte[] jpeg(BufferedImage image, float quality) throws IOException {
+    static byte[] jpeg(BufferedImage image, float quality) throws IOException {
         var writer = ImageIO.getImageWritersByFormatName("jpg").next();
         ImageWriteParam param = writer.getDefaultWriteParam();
         param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);

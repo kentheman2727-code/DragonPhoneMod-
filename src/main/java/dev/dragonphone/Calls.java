@@ -48,6 +48,23 @@ public final class Calls {
         return (colon >= 0 ? full.substring(colon + 1) : full).replace("]", "").replace('_', ' ');
     }
 
+    private static final Map<UUID, Long> LAST_FRAME = new HashMap<>();
+
+    /** Passes camera on/off and camera pictures to the other person in the call. */
+    private static void toPartner(MinecraftServer server, UUID id, Call call, String event, String text) {
+        if (call == null || !call.active || text.length() > 20000) return;
+        if (event.equals("frame")) {
+            long now = System.currentTimeMillis();
+            Long last = LAST_FRAME.get(id);
+            if (last != null && now - last < 150) return;
+            LAST_FRAME.put(id, now);
+        }
+        UUID other = call.caller.equals(id) ? call.callee : call.caller;
+        ServerPlayer from = server.getPlayerList().getPlayer(id);
+        ServerPlayer to = server.getPlayerList().getPlayer(other);
+        if (from != null && to != null) send(to, event, from.getScoreboardName(), text);
+    }
+
     private static final Map<UUID, Long> LAST_PHOTO = new HashMap<>();
 
     /** Passes a photo on to a friend. Photos are limited in size and in how often they can be sent. */
@@ -170,6 +187,7 @@ public final class Calls {
             case "hangup" -> end(server, id);
             case "live" -> live(player, packet.target(), packet.text());
             case "photo" -> photo(player, packet.target(), packet.text());
+            case "cam", "frame" -> toPartner(server, id, call, packet.action(), packet.text());
             case "pose" -> pose(server, id, packet.text().equals("out"));
             default -> {
             }
