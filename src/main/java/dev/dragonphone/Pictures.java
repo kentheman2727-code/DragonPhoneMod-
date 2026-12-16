@@ -33,10 +33,48 @@ import java.util.concurrent.CompletableFuture;
 /** Photos in chats. A screenshot is shrunk to a small JPEG and sent a piece at a time as hidden messages. */
 public final class Pictures {
     public static final String MARK = "~img ";
-    private static final int PIECE = 165;
-    private static final int MAX_PIECES = 14;
+    private static final int PIECE = 210;
+    private static final int MAX_PIECES = 16;
+    /** Each hidden message letter carries 14 bits instead of the 6 of normal text, so far more picture fits. */
+    private static final int BITS = 14;
+    private static final char FIRST = '\u4E00';
     /** Slow enough that servers do not kick you for spamming. */
-    private static final int TICKS_BETWEEN = 30;
+    private static final int TICKS_BETWEEN = 25;
+
+    private static String pack(byte[] data) {
+        StringBuilder out = new StringBuilder();
+        int buffer = 0;
+        int bits = 0;
+        for (byte b : data) {
+            buffer = buffer << 8 | (b & 255);
+            bits += 8;
+            while (bits >= BITS) {
+                out.append((char) (FIRST + (buffer >> (bits - BITS) & ((1 << BITS) - 1))));
+                bits -= BITS;
+            }
+            buffer &= (1 << bits) - 1;
+        }
+        if (bits > 0) out.append((char) (FIRST + (buffer << (BITS - bits) & ((1 << BITS) - 1))));
+        return out.toString();
+    }
+
+    private static byte[] unpack(String text) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        int buffer = 0;
+        int bits = 0;
+        for (int i = 0; i < text.length(); i++) {
+            int value = text.charAt(i) - FIRST;
+            if (value < 0 || value >= 1 << BITS) throw new IllegalArgumentException("bad letter");
+            buffer = buffer << BITS | value;
+            bits += BITS;
+            while (bits >= 8) {
+                out.write(buffer >> (bits - 8) & 255);
+                bits -= 8;
+            }
+            buffer &= (1 << bits) - 1;
+        }
+        return out.toByteArray();
+    }
 
     /** Screenshots that can be picked, newest first, filled in as they load. */
     public static final Map<File, Identifier> RECENT = new LinkedHashMap<>();
@@ -251,7 +289,7 @@ public final class Pictures {
             PhoneClient.popup("Could not read that photo");
             return;
         }
-        String data = Base64.getEncoder().encodeToString(jpeg);
+        String data = pack(jpeg);
         String id = UUID.randomUUID().toString().substring(0, 4);
         total = (data.length() + PIECE - 1) / PIECE;
         for (int i = 0; i < total; i++) {
@@ -300,7 +338,7 @@ public final class Pictures {
                 if (piece == null) return;
             }
             ARRIVING.remove(key);
-            Identifier picture = texture(Base64.getDecoder().decode(String.join("", pieces)));
+            Identifier picture = texture(unpack(String.join("", pieces)));
             if (picture == null) return;
             PhoneClient.chat(from).add(new PhoneClient.Message(false, "Photo", picture));
             PhoneClient.UNREAD.merge(from, 1, Integer::sum);
@@ -321,7 +359,7 @@ public final class Pictures {
         try {
             BufferedImage full = ImageIO.read(file);
             if (full == null) return null;
-            for (int[] choice : new int[][]{{96, 54, 6}, {96, 54, 4}, {80, 45, 4}, {64, 36, 4}, {64, 36, 2}}) {
+            for (int[] choice : new int[][]{{160, 90, 6}, {160, 90, 4}, {128, 72, 5}, {128, 72, 3}, {96, 54, 4}, {64, 36, 3}}) {
                 BufferedImage small = new BufferedImage(choice[0], choice[1], BufferedImage.TYPE_INT_RGB);
                 Graphics2D g = small.createGraphics();
                 g.drawImage(full.getScaledInstance(choice[0], choice[1], Image.SCALE_AREA_AVERAGING), 0, 0, null);
@@ -337,7 +375,7 @@ public final class Pictures {
                 } finally {
                     writer.dispose();
                 }
-                if (bytes.size() * 4 / 3 + 4 <= PIECE * MAX_PIECES) return bytes.toByteArray();
+                if (bytes.size() * 8 / BITS + 2 <= PIECE * MAX_PIECES) return bytes.toByteArray();
             }
         } catch (IOException e) {
             System.err.println("Phone Mod could not shrink a photo: " + e.getMessage());
