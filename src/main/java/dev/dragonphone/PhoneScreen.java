@@ -128,10 +128,6 @@ public class PhoneScreen extends Screen {
     @Override
     public void removed() {
         Camera.endPreview(minecraft);
-        if (flipped) {
-            flipped = false;
-            Camera.endCallView(minecraft);
-        }
         super.removed();
     }
 
@@ -163,6 +159,8 @@ public class PhoneScreen extends Screen {
         hoverX = mouseX - left;
         hoverY = mouseY - top;
         buttons.clear();
+        // the selfie view stays when the phone goes from open to your hand; it only ends with the call or Flip
+        if (flipped && !Camera.callSelfieOn()) flipped = false;
         if (flipped && PhoneClient.callState != CallState.ACTIVE) {
             flipped = false;
             Camera.endCallView(minecraft);

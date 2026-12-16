@@ -59,6 +59,10 @@ public final class Camera {
         client.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
     }
 
+    public static boolean callSelfieOn() {
+        return callSaved != null;
+    }
+
     public static void endCallView(Minecraft client) {
         if (callSaved == null) return;
         client.options.setCameraType(callSaved);

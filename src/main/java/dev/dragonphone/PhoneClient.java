@@ -283,6 +283,7 @@ public class PhoneClient implements ClientModInitializer {
                 dropFrame();
             }
             Held.suppress = false;
+            Camera.endCallView(client);
             return;
         }
         if (Held.suppress) {
