@@ -24,7 +24,11 @@ public class PhoneInHandMixin {
     private void dragonphone$holdPhone(Avatar avatar, AvatarRenderState state, float partialTick, CallbackInfo ci) {
         Minecraft client = Minecraft.getInstance();
         boolean me = avatar == client.player;
-        if (!(me ? Held.out : PhoneClient.PHONES_OUT.contains(avatar.getUUID()))) return;
+        // on a call, both people are drawn holding their phone, even when it is not out in the hand
+        boolean onCall = PhoneClient.callState == PhoneClient.CallState.ACTIVE;
+        boolean other = onCall && avatar.getScoreboardName().equalsIgnoreCase(PhoneClient.callWith);
+        boolean holding = me ? Held.out || onCall : PhoneClient.PHONES_OUT.contains(avatar.getUUID()) || other;
+        if (!holding) return;
 
         ItemStack phone = new ItemStack(PhoneMod.PHONE);
         if (state.mainArm == HumanoidArm.RIGHT) {
