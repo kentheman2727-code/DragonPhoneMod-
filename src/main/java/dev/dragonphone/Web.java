@@ -32,6 +32,14 @@ public final class Web {
         WebView.draw(g, x, y, w, h);
     }
 
+    public static boolean failed() {
+        return AVAILABLE && WebView.failed();
+    }
+
+    public static String error() {
+        return AVAILABLE ? WebView.error() : "";
+    }
+
     public static boolean ready() {
         return AVAILABLE && WebView.ready();
     }

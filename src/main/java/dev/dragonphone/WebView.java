@@ -48,6 +48,22 @@ final class WebView {
         return percent >= 0 ? String.format(Locale.ROOT, "%s %.0f%%", stage, percent) : stage;
     }
 
+    static boolean failed() {
+        return MCEFApi.initialize().getFuture().isCompletedExceptionally();
+    }
+
+    /** Why the browser could not start, in plain words from the error. */
+    static String error() {
+        try {
+            MCEFApi.initialize().getFuture().join();
+            return "";
+        } catch (RuntimeException e) {
+            Throwable cause = e.getCause() != null ? e.getCause() : e;
+            String message = cause.getMessage();
+            return cause.getClass().getSimpleName() + (message == null ? "" : ": " + message);
+        }
+    }
+
     static boolean ready() {
         return browser != null;
     }

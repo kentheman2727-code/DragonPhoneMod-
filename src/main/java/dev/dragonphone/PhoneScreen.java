@@ -1223,6 +1223,14 @@ public class PhoneScreen extends Screen {
         });
         String status = Web.status();
         g.fill(left + WEB_X, top + WEB_Y, left + WEB_X + WEB_W, top + WEB_Y + WEB_H, 0xFF0F0F14);
+        if (Web.failed()) {
+            g.text(font, "The browser could not", left + 9, top + 44, 0xFFFF8A9A, false);
+            g.text(font, "start. The reason:", left + 9, top + 54, 0xFFFF8A9A, false);
+            int y = paragraph(g, Web.error(), 9, 68, W - 18, GREY);
+            small(g, left + 9, top + Math.min(y + 6, 150), W - 18, "Open in my browser", RED, () -> watch(""));
+            paragraph(g, "Tell the person who made this mod this message.", 9, Math.min(y + 28, 172), W - 18, GREY);
+            return;
+        }
         if (status != null) {
             g.centeredText(font, "Getting the browser", left + W / 2, top + 90, WHITE);
             g.centeredText(font, "ready (first time only)", left + W / 2, top + 101, GREY);
