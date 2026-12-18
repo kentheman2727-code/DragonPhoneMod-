@@ -2087,10 +2087,9 @@ public class PhoneScreen extends Screen {
     }
 
     @Override
-    public boolean mouseMoved(double x, double y) {
+    public void mouseMoved(double x, double y) {
         if (page == Page.WATCH && Web.ready()) Web.move((int) (x - left - WEB_X), (int) (y - top - WEB_Y));
         super.mouseMoved(x, y);
-        return true;
     }
 
     @Override
