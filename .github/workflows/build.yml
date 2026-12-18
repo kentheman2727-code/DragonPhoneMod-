@@ -1,5 +1,7 @@
 name: Build phone mod
 on: [push, workflow_dispatch]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -17,3 +19,13 @@ jobs:
         with:
           name: dragonphone-jar-26.2
           path: build/libs/*.jar
+      - name: Keep the newest jar in the repo
+        if: github.ref == 'refs/heads/main'
+        run: |
+          mkdir -p dist/phone
+          rm -f dist/phone/*.jar
+          cp $(ls build/libs/*.jar | grep -v sources | head -1) dist/phone/
+          git config user.name "build"
+          git config user.email "build@users.noreply.github.com"
+          git add dist/phone
+          git diff --cached --quiet || (git commit -m "Update built phone mod jar" && git pull --rebase origin main && git push)
