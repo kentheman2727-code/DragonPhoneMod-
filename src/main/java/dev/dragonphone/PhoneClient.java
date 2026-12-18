@@ -93,6 +93,7 @@ public class PhoneClient implements ClientModInitializer {
             Pictures.tick(client);
             Camera.tick(client);
             videoTick(client);
+            Web.tick();
             walkWithPhoneOpen(client);
             // tell the server when the phone comes out or goes away, so others can see it
             if (Held.out != toldServer && ClientPlayNetworking.canSend(Net.ToServer.TYPE)) {

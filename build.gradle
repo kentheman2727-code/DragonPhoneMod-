@@ -7,6 +7,7 @@ group = 'dev.dragonphone'
 
 repositories {
     maven { url = 'https://maven.maxhenkel.de/repository/public' }
+    maven { url = 'https://maven.dimaskama.net/releases' }
 }
 
 dependencies {
@@ -14,6 +15,9 @@ dependencies {
     implementation 'net.fabricmc:fabric-loader:0.19.3'
     implementation 'net.fabricmc.fabric-api:fabric-api:0.157.0+26.2'
     compileOnly 'de.maxhenkel.voicechat:voicechat-api:2.6.0'
+    // the in-phone web browser; players install this mod separately
+    compileOnly 'net.dimaskama:mcef-modern:0.3.3+mc26.2.jcef146.0.10'
+    compileOnly 'me.friwi:jcef-api:jcef-d3de827+cef-146.0.10+g8219561+chromium-146.0.7680.179'
 }
 
 java {

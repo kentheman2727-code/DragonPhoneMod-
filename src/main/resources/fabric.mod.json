@@ -17,5 +17,8 @@
     "java": ">=25",
     "fabric-api": "*",
     "voicechat": "*"
+  },
+  "suggests": {
+    "mcef-modern": "*"
   }
 }

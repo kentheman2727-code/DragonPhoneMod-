@@ -90,7 +90,7 @@ public class PhoneScreen extends Screen {
     }
 
     private boolean wantsInput() {
-        return page == Page.CHAT && !callShowing() || page == Page.WATCH || page == Page.PEOPLE && PhoneClient.callState == CallState.NONE;
+        return page == Page.CHAT && !callShowing() || page == Page.WATCH && !Web.available() || page == Page.PEOPLE && PhoneClient.callState == CallState.NONE;
     }
 
     @Override
@@ -100,6 +100,7 @@ public class PhoneScreen extends Screen {
 
     private void open(Page next) {
         dash.release();
+        if (page == Page.WATCH && next != Page.WATCH) Web.close();
         if (next == Page.DASH) dashMenu = true;
         if (page == Page.CAMERA && next != Page.CAMERA) Camera.endPreview(minecraft);
         if (next == Page.CAMERA) {
@@ -981,19 +982,50 @@ public class PhoneScreen extends Screen {
         if (input != null) input.setValue("");
     }
 
+    private static final int WEB_X = 5;
+    private static final int WEB_Y = 38;
+    private static final int WEB_W = 120;
+    private static final int WEB_H = 176;
+
+    private boolean overWeb(double x, double y) {
+        return x >= left + WEB_X && x < left + WEB_X + WEB_W && y >= top + WEB_Y && y < top + WEB_Y + WEB_H;
+    }
+
     private void drawWatch(GuiGraphicsExtractor g) {
         screenFill(g, 20, H - 10, 0xF01A1636, 0xF00C0A1C);
-        g.text(font, "Watch", left + 10, top + 22, WHITE, false);
-        g.text(font, "Plays in your browser", left + 10, top + 34, GREY, false);
-        small(g, left + 8, top + 50, W - 16, "Open YouTube", RED, () -> watch(""));
-        g.text(font, "Quick searches", left + 10, top + 74, GREY, false);
-        String[] searches = {"Minecraft", "Music", "Gaming", "Funny videos", "News"};
-        for (int i = 0; i < searches.length; i++) {
-            String search = searches[i];
-            small(g, left + 8, top + 86 + i * 20, W - 16, search, SLATE, () -> watch(search));
+        if (!Web.available()) {
+            g.text(font, "Watch", left + 10, top + 22, WHITE, false);
+            g.text(font, "Plays in your browser", left + 10, top + 34, GREY, false);
+            small(g, left + 8, top + 50, W - 16, "Open YouTube", RED, () -> watch(""));
+            g.text(font, "Quick searches", left + 10, top + 74, GREY, false);
+            String[] searches = {"Minecraft", "Music", "Gaming", "Funny videos", "News"};
+            for (int i = 0; i < searches.length; i++) {
+                String search = searches[i];
+                small(g, left + 8, top + 86 + i * 20, W - 16, search, SLATE, () -> watch(search));
+            }
+            g.text(font, "To watch right here,", left + 10, top + H - 66, GREY, false);
+            g.text(font, "install MCEF Modern", left + 10, top + H - 56, GREY, false);
+            g.text(font, "Search or paste below", left + 10, top + H - 44, GREY, false);
+            return;
         }
-        g.text(font, "Type a search or paste", left + 10, top + H - 54, GREY, false);
-        g.text(font, "a link below, then Enter", left + 10, top + H - 44, GREY, false);
+        // the real YouTube, inside the phone
+        small(g, left + 5, top + 20, 22, "<", SLATE, Web::back);
+        small(g, left + 30, top + 20, 34, "Home", SLATE, () -> Web.load(Web.HOME));
+        small(g, left + 67, top + 20, 30, "Redo", SLATE, Web::reload);
+        small(g, left + 100, top + 20, 25, "Exit", RED, () -> {
+            Web.close();
+            open(Page.HOME);
+        });
+        String status = Web.status();
+        g.fill(left + WEB_X, top + WEB_Y, left + WEB_X + WEB_W, top + WEB_Y + WEB_H, 0xFF0F0F14);
+        if (status != null) {
+            g.centeredText(font, "Getting the browser", left + W / 2, top + 90, WHITE);
+            g.centeredText(font, "ready (first time only)", left + W / 2, top + 101, GREY);
+            g.centeredText(font, font.plainSubstrByWidth(status, W - 16), left + W / 2, top + 118, 0xFF78DC82);
+            return;
+        }
+        Web.show(g, left + WEB_X, top + WEB_Y, WEB_W, WEB_H);
+        if (!Web.ready()) g.centeredText(font, "Loading...", left + W / 2, top + 110, GREY);
     }
 
     // ---- Chess ----
@@ -2013,6 +2045,14 @@ public class PhoneScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (page == Page.WATCH && Web.ready()) {
+            boolean inside = overWeb(event.x(), event.y());
+            Web.focus(inside);
+            if (inside) {
+                Web.click(event, doubleClick, (int) (event.x() - left - WEB_X), (int) (event.y() - top - WEB_Y));
+                return true;
+            }
+        }
         if (event.button() == 0) {
             CallState before = PhoneClient.callState;
             for (Button b : List.copyOf(buttons)) {
@@ -2029,24 +2069,55 @@ public class PhoneScreen extends Screen {
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
+        if (page == Page.WATCH && Web.ready()) {
+            Web.release(event, (int) (event.x() - left - WEB_X), (int) (event.y() - top - WEB_Y));
+        }
         if (event.button() == 0) dash.release();
         return super.mouseReleased(event);
     }
 
     @Override
     public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
+        if (page == Page.WATCH && Web.ready() && overWeb(x, y)) {
+            Web.scroll((int) (x - left - WEB_X), (int) (y - top - WEB_Y), vertical);
+            return true;
+        }
         scroll -= (int) Math.signum(vertical);
         return true;
     }
 
     @Override
+    public boolean mouseMoved(double x, double y) {
+        if (page == Page.WATCH && Web.ready()) Web.move((int) (x - left - WEB_X), (int) (y - top - WEB_Y));
+        super.mouseMoved(x, y);
+        return true;
+    }
+
+    @Override
+    public boolean charTyped(net.minecraft.client.input.CharacterEvent event) {
+        if (page == Page.WATCH && Web.focused()) {
+            Web.type(event);
+            return true;
+        }
+        return super.charTyped(event);
+    }
+
+    @Override
     public boolean keyReleased(KeyEvent event) {
+        if (page == Page.WATCH && Web.focused() && event.key() != GLFW.GLFW_KEY_ESCAPE) {
+            Web.keyUp(event);
+            return true;
+        }
         if (event.key() == GLFW.GLFW_KEY_SPACE) dash.release();
         return super.keyReleased(event);
     }
 
     @Override
     public boolean keyPressed(KeyEvent event) {
+        if (page == Page.WATCH && Web.focused() && event.key() != GLFW.GLFW_KEY_ESCAPE) {
+            Web.keyDown(event);
+            return true;
+        }
         if (page == Page.DASH && !dashMenu && event.key() == GLFW.GLFW_KEY_SPACE) {
             dash.press();
             return true;
