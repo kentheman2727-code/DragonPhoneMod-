@@ -977,12 +977,12 @@ public class PhoneScreen extends Screen {
     private void drawFeed(GuiGraphicsExtractor g) {
         screenFill(g, 20, H - 10, 0xF01A1636, 0xF00C0A1C);
         g.text(font, "Blockgram", left + 8, top + 23, WHITE, false);
-        if (!PhoneClient.videoPossible()) {
-            g.centeredText(font, "Blockgram needs the", left + W / 2, top + 90, WHITE);
-            g.centeredText(font, "Dragon Phone mod on", left + W / 2, top + 101, WHITE);
-            g.centeredText(font, "the server", left + W / 2, top + 112, WHITE);
+        if (!Social.available()) {
+            g.centeredText(font, "Join a server to", left + W / 2, top + 96, WHITE);
+            g.centeredText(font, "use Blockgram", left + W / 2, top + 107, WHITE);
             return;
         }
+        Social.showing();
         small(g, left + W - 36, top + 18, 30, "Post", GREEN, () -> open(Page.COMPOSE));
         small(g, left + W - 70, top + 18, 30, "Redo", SLATE, () -> {
             scroll = 0;
@@ -1036,6 +1036,7 @@ public class PhoneScreen extends Screen {
         small(g, left + 8, top + 186, 34, "<", SLATE, () -> scroll--);
         g.centeredText(font, (scroll + 1) + " / " + Social.POSTS.size(), left + W / 2, top + 190, GREY);
         small(g, left + W - 42, top + 186, 34, ">", SLATE, () -> scroll++);
+        if (Social.relay()) g.centeredText(font, "Posts last about 3 hours", left + W / 2, top + 206, GREY);
     }
 
     private void drawCompose(GuiGraphicsExtractor g) {

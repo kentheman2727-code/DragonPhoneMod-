@@ -24,6 +24,25 @@ public final class Social {
         public long playStart;
         boolean asked;
         String[] parts;
+        /** Only for the relay: the message this post came from, and where its picture is. */
+        String key;
+        String url;
+    }
+
+    private static long lastFeedDraw;
+
+    /** Whether Blockgram can work here: the server has the mod, or you are on a server the relay can use. */
+    public static boolean available() {
+        return PhoneClient.videoPossible() || Relay.usable();
+    }
+
+    public static boolean relay() {
+        return !PhoneClient.videoPossible() && Relay.usable();
+    }
+
+    /** Called while the feed is showing, so the relay keeps itself up to date. */
+    public static void showing() {
+        lastFeedDraw = System.currentTimeMillis();
     }
 
     /** Newest first. */
@@ -36,10 +55,62 @@ public final class Social {
     }
 
     public static void refresh() {
+        if (relay()) {
+            Relay.poll();
+            return;
+        }
         POSTS.clear();
         QUEUE.clear();
         current = null;
         PhoneClient.send("feed_list", "", "");
+    }
+
+    /** What the relay holds, oldest first: posts, and the likes and deletes about them. */
+    static void relayItems(List<Relay.Message> messages) {
+        messages.sort((a, b) -> Long.compare(a.time(), b.time()));
+        java.util.Map<String, Post> posts = new java.util.LinkedHashMap<>();
+        java.util.Map<String, java.util.Set<String>> likes = new java.util.HashMap<>();
+        java.util.Set<String> deleted = new java.util.HashSet<>();
+        for (Relay.Message message : messages) {
+            if (message.tags().contains("photo") || message.tags().contains("clip")) {
+                if (message.url() == null) continue;
+                Post post = null;
+                for (Post known : POSTS) {
+                    if (message.id().equals(known.key)) post = known;
+                }
+                if (post == null) {
+                    post = new Post();
+                    post.key = message.id();
+                    post.url = message.url();
+                }
+                post.id = message.time();
+                post.time = message.time();
+                post.author = message.title().isEmpty() ? "someone" : message.title();
+                post.clip = message.tags().contains("clip");
+                post.caption = message.message().equals("-") ? "" : message.message();
+                posts.put(post.key, post);
+            } else if (message.tags().contains("like")) {
+                likes.computeIfAbsent(message.message(), k -> new java.util.HashSet<>()).add(message.title());
+            } else if (message.tags().contains("unlike")) {
+                likes.computeIfAbsent(message.message(), k -> new java.util.HashSet<>()).remove(message.title());
+            } else if (message.tags().contains("del")) {
+                Post target = posts.get(message.message());
+                if (target != null && target.author.equals(message.title())) deleted.add(target.key);
+            }
+        }
+        String me = Minecraft.getInstance().player == null ? "" : Minecraft.getInstance().player.getScoreboardName();
+        List<Post> fresh = new ArrayList<>();
+        for (Post post : posts.values()) {
+            if (deleted.contains(post.key)) continue;
+            java.util.Set<String> who = likes.getOrDefault(post.key, java.util.Set.of());
+            post.likes = who.size();
+            post.liked = who.contains(me);
+            fresh.add(post);
+        }
+        fresh.sort((a, b) -> Long.compare(b.time, a.time));
+        if (fresh.size() > 40) fresh = new ArrayList<>(fresh.subList(0, 40));
+        POSTS.clear();
+        POSTS.addAll(fresh);
     }
 
     /** A post, new or changed, arrived from the server. */
@@ -91,10 +162,37 @@ public final class Social {
         if (current == null) return;
         current.parts = null;
         askedAt = System.currentTimeMillis();
+        if (current.url != null) {
+            Post post = current;
+            Relay.download(post.url, bytes -> {
+                if (bytes == null) {
+                    post.asked = false;
+                } else {
+                    finish(post, bytes);
+                }
+                if (current == post) current = null;
+                pump();
+            });
+            return;
+        }
         PhoneClient.send("feed_get", Long.toString(current.id), "0");
     }
 
+    /** A post's picture or clip is complete: make something the phone can draw. */
+    private static void finish(Post post, byte[] bytes) {
+        post.media = bytes;
+        if (post.clip) {
+            List<byte[]> frames = Clips.unpack(bytes);
+            if (!frames.isEmpty()) post.picture = Pictures.frame(frames.get(0));
+        } else {
+            post.picture = Pictures.frame(bytes);
+        }
+    }
+
     public static void tick() {
+        if (relay() && System.currentTimeMillis() - lastFeedDraw < 1500 && System.currentTimeMillis() - Relay.lastPoll > 30000) {
+            Relay.poll();
+        }
         if (current != null && System.currentTimeMillis() - askedAt > 12000) {
             current.asked = false;
             current = null;
@@ -124,13 +222,7 @@ public final class Social {
             }
             byte[] bytes = Base64.getDecoder().decode(String.join("", post.parts));
             post.parts = null;
-            post.media = bytes;
-            if (post.clip) {
-                List<byte[]> frames = Clips.unpack(bytes);
-                if (!frames.isEmpty()) post.picture = Pictures.frame(frames.get(0));
-            } else {
-                post.picture = Pictures.frame(bytes);
-            }
+            finish(post, bytes);
             current = null;
             pump();
         } catch (IllegalArgumentException ignored) {
@@ -166,15 +258,30 @@ public final class Social {
     }
 
     public static void like(Post post) {
+        if (relay()) {
+            post.liked = !post.liked;
+            post.likes = Math.max(0, post.likes + (post.liked ? 1 : -1));
+            Relay.note(post.liked ? "like" : "unlike", post.key);
+            return;
+        }
         PhoneClient.send("feed_like", Long.toString(post.id), "");
     }
 
     public static void delete(Post post) {
+        if (relay()) {
+            POSTS.remove(post);
+            Relay.note("del", post.key);
+            return;
+        }
         PhoneClient.send("feed_del", Long.toString(post.id), "");
     }
 
     /** Sends a picture or clip to the server in pieces small enough for one packet each. */
     public static void upload(byte[] bytes, boolean clip, String caption) {
+        if (relay()) {
+            Relay.publish(bytes, clip, caption);
+            return;
+        }
         String data = Base64.getEncoder().encodeToString(bytes);
         int size = 24000;
         int total = Math.max(1, (data.length() + size - 1) / size);
