@@ -974,24 +974,78 @@ public class PhoneScreen extends Screen {
     private static boolean composeClip;
     private static final java.util.Map<File, Identifier> CLIP_THUMBS = new java.util.HashMap<>();
 
+    private static final String[] HEART = {".##.##.", "#######", "#######", ".#####.", "..###..", "...#..."};
+
+    private void drawHeart(GuiGraphicsExtractor g, int x, int y, int colour) {
+        for (int row = 0; row < HEART.length; row++) {
+            for (int column = 0; column < 7; column++) {
+                if (HEART[row].charAt(column) == '#') g.fill(x + column * 2, y + row * 2, x + column * 2 + 2, y + row * 2 + 2, colour);
+            }
+        }
+    }
+
     private void drawFeed(GuiGraphicsExtractor g) {
         screenFill(g, 20, H - 10, 0xF01A1636, 0xF00C0A1C);
-        g.text(font, "Blockgram", left + 8, top + 23, WHITE, false);
-        g.text(font, "v1.1", left + 8 + font.width("Blockgram ") + 2, top + 24, GREY, false);
         if (!Social.available()) {
+            g.text(font, "Blockgram", left + 8, top + 23, WHITE, false);
             g.centeredText(font, "Join a server to", left + W / 2, top + 96, WHITE);
             g.centeredText(font, "use Blockgram", left + W / 2, top + 107, WHITE);
             return;
         }
         Social.showing();
-        small(g, left + W - 36, top + 18, 30, "Post", GREEN, () -> open(Page.COMPOSE));
-        small(g, left + W - 70, top + 18, 30, "Redo", SLATE, () -> {
+        int pink = 0xFFFF5FA2;
+
+        // the top bar: new post, the name, refresh
+        disc(g, left + 15, top + 27, 8, accent());
+        g.centeredText(font, "+", left + 15, top + 23, WHITE);
+        button(left + 6, top + 19, 18, 16, () -> open(Page.COMPOSE));
+        g.pose().pushMatrix();
+        g.pose().translate(left + W / 2f, top + 22);
+        g.pose().scale(1.25f, 1.25f);
+        g.centeredText(font, "Blockgram", 0, 0, 0xFFFFFFFF);
+        g.pose().popMatrix();
+        g.fill(left + W / 2 - 30, top + 34, left + W / 2 + 30, top + 35, pink);
+        small(g, left + W - 34, top + 19, 28, "Redo", SLATE, () -> {
             scroll = 0;
             Social.refresh();
         });
+
+        // stories: the newest people to post
+        List<String> people = new ArrayList<>();
+        List<Integer> where = new ArrayList<>();
+        for (int i = 0; i < Social.POSTS.size() && people.size() < 4; i++) {
+            String author = Social.POSTS.get(i).author;
+            if (!people.contains(author)) {
+                people.add(author);
+                where.add(i);
+            }
+        }
+        for (int slot = 0; slot < 5; slot++) {
+            int cx = left + 14 + slot * 25;
+            int cy = top + 51;
+            if (slot == 0) {
+                disc(g, left + 14, cy, 10, 0xFF3A3560);
+                String me = minecraft.player.getScoreboardName();
+                face(g, me, left + 14 - 7, cy - 7, 14);
+                disc(g, left + 21, cy + 7, 4, accent());
+                g.centeredText(font, "+", left + 21, cy + 3, WHITE);
+                tiny(g, "Yours", 14, top + 64, GREY);
+                button(left + 4, cy - 10, 20, 20, () -> open(Page.COMPOSE));
+                continue;
+            }
+            if (slot - 1 >= people.size()) continue;
+            String person = people.get(slot - 1);
+            int target = where.get(slot - 1);
+            disc(g, cx, cy, 11, slot % 2 == 0 ? pink : accent());
+            disc(g, cx, cy, 9, 0xFF0C0A1C);
+            face(g, person, cx - 7, cy - 7, 14);
+            tiny(g, font.plainSubstrByWidth(person, 40), cx - left, top + 64, WHITE);
+            button(cx - 11, cy - 11, 22, 22, () -> scroll = target);
+        }
+
         if (Social.POSTS.isEmpty()) {
-            g.centeredText(font, "No posts yet", left + W / 2, top + 96, WHITE);
-            g.centeredText(font, "Tap Post to share one", left + W / 2, top + 108, GREY);
+            g.centeredText(font, "No posts yet", left + W / 2, top + 120, WHITE);
+            g.centeredText(font, "Tap + to share one", left + W / 2, top + 132, GREY);
             return;
         }
         scroll = Math.max(0, Math.min(scroll, Social.POSTS.size() - 1));
@@ -1003,12 +1057,14 @@ public class PhoneScreen extends Screen {
         Social.want(post);
         if (scroll + 1 < Social.POSTS.size()) Social.want(Social.POSTS.get(scroll + 1));
 
-        g.text(font, post.author, left + 8, top + 42, WHITE, false);
+        // the post: who, the picture, hearts, words
+        face(g, post.author, left + 7, top + 72, 11);
+        g.text(font, font.plainSubstrByWidth(post.author, 70), left + 22, top + 74, WHITE, false);
         String when = Social.ago(post.time);
-        g.text(font, when, left + W - 8 - font.width(when), top + 42, GREY, false);
+        g.text(font, when, left + W - 7 - font.width(when), top + 74, GREY, false);
         int ix = left + 5;
-        int iy = top + 54;
-        g.fill(ix - 1, iy - 1, ix + 121, iy + 69, 0xFF4A3C8C);
+        int iy = top + 86;
+        g.fill(ix - 1, iy - 1, ix + 121, iy + 69, 0xFF2A2450);
         Identifier shown = Social.shown(post);
         if (shown != null) {
             picture(g, shown, ix, iy, 120, 68);
@@ -1020,24 +1076,27 @@ public class PhoneScreen extends Screen {
             g.fill(ix, iy, ix + 120, iy + 68, 0xFF141022);
             g.centeredText(font, "Loading...", ix + 60, iy + 30, GREY);
         }
-        int y = top + 126;
-        int lines = 0;
-        for (FormattedCharSequence line : font.split(Component.literal(post.caption), W - 16)) {
-            if (lines++ == 3) break;
-            g.text(font, line, left + 8, y, WHITE, false);
-            y += 10;
-        }
-        small(g, left + 8, top + 162, 58, (post.liked ? "Liked " : "Like ") + post.likes, post.liked ? accent() : SLATE, () -> Social.like(post));
+        drawHeart(g, left + 8, top + 159, post.liked ? 0xFFFF4F6E : 0xFFB8B4D0);
+        g.text(font, Integer.toString(post.likes), left + 26, top + 160, WHITE, false);
+        button(left + 4, top + 156, 36, 16, () -> Social.like(post));
         if (post.author.equalsIgnoreCase(minecraft.player.getScoreboardName())) {
-            small(g, left + 70, top + 162, 50, "Delete", RED, () -> {
+            small(g, left + W - 46, top + 156, 40, "Delete", RED, () -> {
                 Social.delete(post);
                 scroll = 0;
             });
         }
-        small(g, left + 8, top + 186, 34, "<", SLATE, () -> scroll--);
-        g.centeredText(font, (scroll + 1) + " / " + Social.POSTS.size(), left + W / 2, top + 190, GREY);
-        small(g, left + W - 42, top + 186, 34, ">", SLATE, () -> scroll++);
-        if (Social.relay()) g.centeredText(font, "Posts last about 3 hours", left + W / 2, top + 206, GREY);
+        int y = top + 176;
+        int lines = 0;
+        String caption = post.author + " " + post.caption;
+        for (FormattedCharSequence line : font.split(Component.literal(caption), W - 14)) {
+            if (lines++ == 2) break;
+            g.text(font, line, left + 7, y, 0xFFE8E4FF, false);
+            y += 10;
+        }
+        // moving between posts
+        small(g, left + 6, top + 198, 30, "<", SLATE, () -> scroll--);
+        g.centeredText(font, (scroll + 1) + " / " + Social.POSTS.size(), left + W / 2, top + 202, GREY);
+        small(g, left + W - 36, top + 198, 30, ">", SLATE, () -> scroll++);
     }
 
     private void drawCompose(GuiGraphicsExtractor g) {

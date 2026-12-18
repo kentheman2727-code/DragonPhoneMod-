@@ -23,7 +23,7 @@ import java.util.UUID;
 public final class Feed {
     private static final Path DIR = FabricLoader.getInstance().getConfigDir().resolve("dragonphone_feed");
     private static final Path INDEX = DIR.resolve("index.txt");
-    private static final int KEEP = 100;
+    private static final int KEEP = 1000;
     private static final int MAX_BYTES = 240_000;
     private static final int MAX_PARTS = 12;
     private static final long COOLDOWN = 30_000;
@@ -113,7 +113,7 @@ public final class Feed {
         try {
             switch (packet.action()) {
                 case "feed_list" -> {
-                    int from = Math.max(0, POSTS.size() - 40);
+                    int from = Math.max(0, POSTS.size() - 60);
                     for (int i = from; i < POSTS.size(); i++) {
                         Post post = POSTS.get(i);
                         Calls.send(player, "feed_item", post.name, meta(post, player.getUUID()));

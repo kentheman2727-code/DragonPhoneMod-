@@ -29,6 +29,73 @@ public final class Social {
         String url;
     }
 
+    /** Posts saved on this computer, so they stay even after the relay has deleted them. */
+    private static final java.util.Map<String, Post> CACHED = new java.util.LinkedHashMap<>();
+    private static String cachedFor = "";
+
+    private static java.nio.file.Path cacheDir() {
+        String topic = Relay.topic();
+        if (topic == null) return null;
+        return Minecraft.getInstance().gameDirectory.toPath().resolve("dragonphone_blockgram").resolve(topic);
+    }
+
+    private static String safe(String key) {
+        return key.replaceAll("[^A-Za-z0-9_-]", "_");
+    }
+
+    private static void saveToCache(Post post) {
+        java.nio.file.Path dir = cacheDir();
+        if (dir == null || post.key == null || post.media == null) return;
+        try {
+            java.nio.file.Files.createDirectories(dir);
+            java.nio.file.Files.write(dir.resolve(safe(post.key) + ".bin"), post.media);
+            String meta = post.key + "\t" + post.time + "\t" + post.author.replace('\t', ' ') + "\t" + (post.clip ? 1 : 0) + "\t"
+                    + post.likes + "\t" + post.caption.replace('\t', ' ').replace('\n', ' ');
+            java.nio.file.Files.writeString(dir.resolve(safe(post.key) + ".meta"), meta);
+            CACHED.put(post.key, post);
+        } catch (java.io.IOException e) {
+            System.err.println("Blockgram could not save a post: " + e.getMessage());
+        }
+    }
+
+    private static void forgetCached(Post post) {
+        java.nio.file.Path dir = cacheDir();
+        CACHED.remove(post.key);
+        if (dir == null || post.key == null) return;
+        try {
+            java.nio.file.Files.deleteIfExists(dir.resolve(safe(post.key) + ".bin"));
+            java.nio.file.Files.deleteIfExists(dir.resolve(safe(post.key) + ".meta"));
+        } catch (java.io.IOException ignored) {
+        }
+    }
+
+    private static void loadCache() {
+        String topic = Relay.topic();
+        if (topic == null || topic.equals(cachedFor)) return;
+        cachedFor = topic;
+        CACHED.clear();
+        java.nio.file.Path dir = cacheDir();
+        if (dir == null || !java.nio.file.Files.isDirectory(dir)) return;
+        try (java.util.stream.Stream<java.nio.file.Path> files = java.nio.file.Files.list(dir)) {
+            for (java.nio.file.Path file : (Iterable<java.nio.file.Path>) files::iterator) {
+                if (!file.getFileName().toString().endsWith(".meta")) continue;
+                String[] p = java.nio.file.Files.readString(file).split("\t", 6);
+                if (p.length < 6) continue;
+                Post post = new Post();
+                post.key = p[0];
+                post.time = Long.parseLong(p[1]);
+                post.id = post.time;
+                post.author = p[2];
+                post.clip = p[3].equals("1");
+                post.likes = Integer.parseInt(p[4]);
+                post.caption = p[5];
+                CACHED.put(post.key, post);
+            }
+        } catch (java.io.IOException | NumberFormatException e) {
+            System.err.println("Blockgram could not read its saved posts: " + e.getMessage());
+        }
+    }
+
     private static long lastFeedDraw;
 
     /** Whether Blockgram can work here: the server has the mod, or you are on a server the relay can use. */
@@ -67,6 +134,7 @@ public final class Social {
 
     /** What the relay holds, oldest first: posts, and the likes and deletes about them. */
     static void relayItems(List<Relay.Message> messages) {
+        loadCache();
         messages.sort((a, b) -> Long.compare(a.time(), b.time()));
         java.util.Map<String, Post> posts = new java.util.LinkedHashMap<>();
         java.util.Map<String, java.util.Set<String>> likes = new java.util.HashMap<>();
@@ -78,6 +146,7 @@ public final class Social {
                 for (Post known : POSTS) {
                     if (message.id().equals(known.key)) post = known;
                 }
+                if (post == null) post = CACHED.get(message.id());
                 if (post == null) {
                     post = new Post();
                     post.key = message.id();
@@ -107,8 +176,16 @@ public final class Social {
             post.liked = who.contains(me);
             fresh.add(post);
         }
+        // posts the relay has already deleted stay on your phone
+        for (Post saved : CACHED.values()) {
+            boolean listed = false;
+            for (Post post : fresh) {
+                if (post == saved || saved.key.equals(post.key)) listed = true;
+            }
+            if (!listed && !deleted.contains(saved.key)) fresh.add(saved);
+        }
         fresh.sort((a, b) -> Long.compare(b.time, a.time));
-        if (fresh.size() > 40) fresh = new ArrayList<>(fresh.subList(0, 40));
+        if (fresh.size() > 300) fresh = new ArrayList<>(fresh.subList(0, 300));
         POSTS.clear();
         POSTS.addAll(fresh);
     }
@@ -162,6 +239,17 @@ public final class Social {
         if (current == null) return;
         current.parts = null;
         askedAt = System.currentTimeMillis();
+        java.nio.file.Path saved = current.key == null || cacheDir() == null ? null : cacheDir().resolve(safe(current.key) + ".bin");
+        if (saved != null && java.nio.file.Files.exists(saved)) {
+            try {
+                finish(current, java.nio.file.Files.readAllBytes(saved));
+                current = null;
+                pump();
+                return;
+            } catch (java.io.IOException ignored) {
+                // fall through and download it again
+            }
+        }
         if (current.url != null) {
             Post post = current;
             Relay.download(post.url, bytes -> {
@@ -169,6 +257,7 @@ public final class Social {
                     post.asked = false;
                 } else {
                     finish(post, bytes);
+                    saveToCache(post);
                 }
                 if (current == post) current = null;
                 pump();
@@ -270,6 +359,7 @@ public final class Social {
     public static void delete(Post post) {
         if (relay()) {
             POSTS.remove(post);
+            forgetCached(post);
             Relay.note("del", post.key);
             return;
         }
