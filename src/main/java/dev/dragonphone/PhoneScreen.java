@@ -977,6 +977,7 @@ public class PhoneScreen extends Screen {
     private void drawFeed(GuiGraphicsExtractor g) {
         screenFill(g, 20, H - 10, 0xF01A1636, 0xF00C0A1C);
         g.text(font, "Blockgram", left + 8, top + 23, WHITE, false);
+        g.text(font, "v1.1", left + 8 + font.width("Blockgram ") + 2, top + 24, GREY, false);
         if (!Social.available()) {
             g.centeredText(font, "Join a server to", left + W / 2, top + 96, WHITE);
             g.centeredText(font, "use Blockgram", left + W / 2, top + 107, WHITE);
