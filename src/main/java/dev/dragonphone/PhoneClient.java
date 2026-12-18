@@ -94,6 +94,7 @@ public class PhoneClient implements ClientModInitializer {
             Camera.tick(client);
             videoTick(client);
             Web.tick();
+            Social.tick();
             walkWithPhoneOpen(client);
             // tell the server when the phone comes out or goes away, so others can see it
             if (Held.out != toldServer && ClientPlayNetworking.canSend(Net.ToServer.TYPE)) {
@@ -181,6 +182,9 @@ public class PhoneClient implements ClientModInitializer {
                 if (Prefs.messageSound) play(SoundEvents.NOTE_BLOCK_CHIME.value());
             }
             case "photo" -> Pictures.whole(other, packet.text());
+            case "feed_item" -> Social.item(other, packet.text());
+            case "feed_media" -> Social.media(packet.text());
+            case "feed_gone" -> Social.gone(packet.text());
             case "cam" -> {
                 boolean on = packet.text().equals("on");
                 if (on && !remoteCam) popup(other + " turned on their camera");

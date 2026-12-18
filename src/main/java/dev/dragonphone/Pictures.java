@@ -216,6 +216,22 @@ public final class Pictures {
         return null;
     }
 
+    /** A bigger copy of a photo for Blockgram, which can hold more than a chat message. */
+    public static byte[] feedPhoto(File file) {
+        try {
+            BufferedImage full = ImageIO.read(file);
+            if (full == null) return null;
+            BufferedImage small = scaledFrom(full, 320, 180);
+            for (float quality : new float[]{.75f, .6f, .45f, .3f}) {
+                byte[] bytes = jpeg(small, quality);
+                if (bytes != null && bytes.length < 150_000) return bytes;
+            }
+        } catch (IOException e) {
+            System.err.println("Phone Mod could not read a photo: " + e.getMessage());
+        }
+        return null;
+    }
+
     private static BufferedImage scaledFrom(BufferedImage full, int width, int height) {
         BufferedImage out = full;
         int w = full.getWidth();

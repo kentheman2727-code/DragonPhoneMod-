@@ -45,7 +45,7 @@ public class PhoneScreen extends Screen {
     private static final int SLATE = 0xFF686478;
     private static final int RED = 0xFFD23C46;
 
-    private enum Page {HOME, PEOPLE, CHAT, SETTINGS, CLOCK, COMPASS, LOCK, PICKER, VIEW, GAME, DASH, STORE, SNAKE, HOP, CHESS, WATCH, SETUP, MUSIC, ABOUT, CAMERA, GALLERY}
+    private enum Page {HOME, PEOPLE, CHAT, SETTINGS, CLOCK, COMPASS, LOCK, PICKER, VIEW, GAME, DASH, STORE, SNAKE, HOP, CHESS, WATCH, FEED, COMPOSE, SETUP, MUSIC, ABOUT, CAMERA, GALLERY}
 
     private record Button(int x, int y, int w, int h, Runnable action) {
     }
@@ -83,14 +83,15 @@ public class PhoneScreen extends Screen {
         input = null;
         if (wantsInput()) {
             input = new EditBox(font, left + 10, top + H - 30, page == Page.CHAT ? W - 40 : W - 20, 16, Component.literal("Type here"));
-            input.setMaxLength(page == Page.CHAT || page == Page.WATCH ? 200 : 17);
-            input.setHint(Component.literal(page == Page.CHAT ? "Message" : page == Page.WATCH ? "Search or paste a link" : "Add a name"));
+            input.setMaxLength(page == Page.CHAT || page == Page.WATCH ? 200 : page == Page.COMPOSE ? 80 : 17);
+            input.setHint(Component.literal(page == Page.CHAT ? "Message" : page == Page.WATCH ? "Search or paste a link"
+                    : page == Page.COMPOSE ? "Write a caption" : "Add a name"));
             addRenderableWidget(input);
         }
     }
 
     private boolean wantsInput() {
-        return page == Page.CHAT && !callShowing() || page == Page.WATCH && !Web.available() || page == Page.PEOPLE && PhoneClient.callState == CallState.NONE;
+        return page == Page.CHAT && !callShowing() || page == Page.COMPOSE || page == Page.WATCH && !Web.available() || page == Page.PEOPLE && PhoneClient.callState == CallState.NONE;
     }
 
     @Override
@@ -101,6 +102,12 @@ public class PhoneScreen extends Screen {
     private void open(Page next) {
         dash.release();
         if (page == Page.WATCH && next != Page.WATCH) Web.close();
+        if (next == Page.FEED && page != Page.COMPOSE) Social.refresh();
+        if (next == Page.COMPOSE) {
+            composeFile = null;
+            composeClip = false;
+            Pictures.loadRecent();
+        }
         if (next == Page.DASH) dashMenu = true;
         if (page == Page.CAMERA && next != Page.CAMERA) Camera.endPreview(minecraft);
         if (next == Page.CAMERA) {
@@ -205,6 +212,8 @@ public class PhoneScreen extends Screen {
                 case HOP -> drawHop(g);
                 case CHESS -> drawChess(g);
                 case WATCH -> drawWatch(g);
+                case FEED -> drawFeed(g);
+                case COMPOSE -> drawCompose(g);
                 case SETTINGS -> drawSettings(g);
                 case SETUP -> drawSetup(g);
                 case MUSIC -> drawMusic(g);
@@ -232,6 +241,7 @@ public class PhoneScreen extends Screen {
             case "snake" -> Page.SNAKE;
             case "chess" -> Page.CHESS;
             case "watch" -> Page.WATCH;
+            case "blockgram" -> Page.FEED;
             default -> Page.HOP;
         };
     }
@@ -957,6 +967,140 @@ public class PhoneScreen extends Screen {
         }
     }
 
+    // ---- Blockgram ----
+
+    private static Social.Post lastShown;
+    private static File composeFile;
+    private static boolean composeClip;
+    private static final java.util.Map<File, Identifier> CLIP_THUMBS = new java.util.HashMap<>();
+
+    private void drawFeed(GuiGraphicsExtractor g) {
+        screenFill(g, 20, H - 10, 0xF01A1636, 0xF00C0A1C);
+        g.text(font, "Blockgram", left + 8, top + 23, WHITE, false);
+        if (!PhoneClient.videoPossible()) {
+            g.centeredText(font, "Blockgram needs the", left + W / 2, top + 90, WHITE);
+            g.centeredText(font, "Dragon Phone mod on", left + W / 2, top + 101, WHITE);
+            g.centeredText(font, "the server", left + W / 2, top + 112, WHITE);
+            return;
+        }
+        small(g, left + W - 36, top + 18, 30, "Post", GREEN, () -> open(Page.COMPOSE));
+        small(g, left + W - 70, top + 18, 30, "Redo", SLATE, () -> {
+            scroll = 0;
+            Social.refresh();
+        });
+        if (Social.POSTS.isEmpty()) {
+            g.centeredText(font, "No posts yet", left + W / 2, top + 96, WHITE);
+            g.centeredText(font, "Tap Post to share one", left + W / 2, top + 108, GREY);
+            return;
+        }
+        scroll = Math.max(0, Math.min(scroll, Social.POSTS.size() - 1));
+        Social.Post post = Social.POSTS.get(scroll);
+        if (lastShown != post) {
+            if (lastShown != null) Social.stop(lastShown);
+            lastShown = post;
+        }
+        Social.want(post);
+        if (scroll + 1 < Social.POSTS.size()) Social.want(Social.POSTS.get(scroll + 1));
+
+        g.text(font, post.author, left + 8, top + 42, WHITE, false);
+        String when = Social.ago(post.time);
+        g.text(font, when, left + W - 8 - font.width(when), top + 42, GREY, false);
+        int ix = left + 5;
+        int iy = top + 54;
+        g.fill(ix - 1, iy - 1, ix + 121, iy + 69, 0xFF4A3C8C);
+        Identifier shown = Social.shown(post);
+        if (shown != null) {
+            picture(g, shown, ix, iy, 120, 68);
+            if (post.clip) {
+                round(g, ix + 3, iy + 3, 26, 11, 0xA0000000);
+                g.text(font, "Clip", ix + 7, iy + 5, WHITE, false);
+            }
+        } else {
+            g.fill(ix, iy, ix + 120, iy + 68, 0xFF141022);
+            g.centeredText(font, "Loading...", ix + 60, iy + 30, GREY);
+        }
+        int y = top + 126;
+        int lines = 0;
+        for (FormattedCharSequence line : font.split(Component.literal(post.caption), W - 16)) {
+            if (lines++ == 3) break;
+            g.text(font, line, left + 8, y, WHITE, false);
+            y += 10;
+        }
+        small(g, left + 8, top + 162, 58, (post.liked ? "Liked " : "Like ") + post.likes, post.liked ? accent() : SLATE, () -> Social.like(post));
+        if (post.author.equalsIgnoreCase(minecraft.player.getScoreboardName())) {
+            small(g, left + 70, top + 162, 50, "Delete", RED, () -> {
+                Social.delete(post);
+                scroll = 0;
+            });
+        }
+        small(g, left + 8, top + 186, 34, "<", SLATE, () -> scroll--);
+        g.centeredText(font, (scroll + 1) + " / " + Social.POSTS.size(), left + W / 2, top + 190, GREY);
+        small(g, left + W - 42, top + 186, 34, ">", SLATE, () -> scroll++);
+    }
+
+    private void drawCompose(GuiGraphicsExtractor g) {
+        screenFill(g, 20, H - 10, 0xF01A1636, 0xF00C0A1C);
+        g.text(font, "New post", left + 10, top + 23, WHITE, false);
+        g.text(font, "Photos", left + 8, top + 40, GREY, false);
+        int i = 0;
+        for (var entry : Pictures.RECENT.entrySet()) {
+            if (i >= 3) break;
+            composeTile(g, left + 8 + i * 40, top + 51, entry.getValue(), entry.getKey(), false);
+            i++;
+        }
+        if (i == 0) g.text(font, "No photos yet", left + 8, top + 56, GREY, false);
+        g.text(font, "Videos", left + 8, top + 80, GREY, false);
+        i = 0;
+        for (File clip : Clips.recent(3)) {
+            Identifier thumb = CLIP_THUMBS.computeIfAbsent(clip, file -> {
+                try {
+                    List<byte[]> frames = Clips.unpack(Files.readAllBytes(file.toPath()));
+                    return frames.isEmpty() ? null : Pictures.frame(frames.get(0));
+                } catch (IOException e) {
+                    return null;
+                }
+            });
+            composeTile(g, left + 8 + i * 40, top + 91, thumb, clip, true);
+            i++;
+        }
+        if (i == 0) g.text(font, "Record one in Camera", left + 8, top + 96, GREY, false);
+        g.text(font, composeFile == null ? "Pick one to share" : "Everyone with the mod", left + 8, top + 124, GREY, false);
+        if (composeFile != null) g.text(font, "will see this post", left + 8, top + 134, GREY, false);
+        small(g, left + 8, top + H - 52, 54, "Share", GREEN, this::share);
+        small(g, left + 68, top + H - 52, 54, "Cancel", SLATE, () -> open(Page.FEED));
+    }
+
+    private void composeTile(GuiGraphicsExtractor g, int x, int y, Identifier texture, File file, boolean clip) {
+        boolean chosen = file.equals(composeFile);
+        g.fill(x - 1, y - 1, x + 37, y + 23, chosen ? accent() : 0xFF4A3C8C);
+        g.fill(x, y, x + 36, y + 22, 0xFF141022);
+        if (texture != null) picture(g, texture, x, y, 36, 22);
+        button(x, y, 36, 22, () -> {
+            composeFile = file;
+            composeClip = clip;
+        });
+    }
+
+    private void share() {
+        if (composeFile == null) {
+            PhoneClient.popup("Pick a photo or video first");
+            return;
+        }
+        byte[] bytes;
+        try {
+            bytes = composeClip ? Files.readAllBytes(composeFile.toPath()) : Pictures.feedPhoto(composeFile);
+        } catch (IOException e) {
+            bytes = null;
+        }
+        if (bytes == null || bytes.length > 230_000) {
+            PhoneClient.popup("That one is too big to post");
+            return;
+        }
+        Social.upload(bytes, composeClip, input == null ? "" : input.getValue());
+        PhoneClient.popup("Posting...");
+        open(Page.FEED);
+    }
+
     // ---- Watch ----
 
     /** Opens a YouTube link, or a YouTube search for what was typed, in your web browser. */
@@ -1262,7 +1406,11 @@ public class PhoneScreen extends Screen {
     private void drawStore(GuiGraphicsExtractor g) {
         g.text(font, "App Store", left + 10, top + 22, WHITE, false);
         int y = 34;
-        for (Apps.Game game : Apps.GAMES) {
+        int shown = 5;
+        scroll = Math.max(0, Math.min(scroll, Apps.GAMES.size() - shown));
+        small(g, left + W - 52, top + 18, 20, "^", SLATE, () -> scroll--);
+        small(g, left + W - 30, top + 18, 20, "v", SLATE, () -> scroll++);
+        for (Apps.Game game : Apps.GAMES.subList(scroll, Math.min(Apps.GAMES.size(), scroll + shown))) {
             round(g, left + 8, top + y, W - 16, 34, 0xC0141022);
             app(g, game.icon(), 14, y + 6, 22, () -> {
             });
@@ -1872,13 +2020,17 @@ public class PhoneScreen extends Screen {
         });
 
         // controls
-        g.centeredText(font, "PHOTO", left + W / 2, top + 155, WHITE);
-        g.fill(left + W / 2 - 14, top + 165, left + W / 2 + 14, top + 166, accent());
+        g.centeredText(font, "PHOTO", left + W / 2 - 22, top + 155, Camera.videoMode ? GREY : WHITE);
+        g.centeredText(font, "VIDEO", left + W / 2 + 22, top + 155, Camera.videoMode ? WHITE : GREY);
+        int underline = left + W / 2 + (Camera.videoMode ? 22 : -22);
+        g.fill(underline - 14, top + 165, underline + 14, top + 166, accent());
+        button(left + W / 2 - 40, top + 151, 36, 14, () -> Camera.videoMode = false);
+        button(left + W / 2 + 4, top + 151, 36, 14, () -> Camera.videoMode = true);
         int cx = left + W / 2;
         int cy = top + 192;
         disc(g, cx, cy, 16, WHITE);
         disc(g, cx, cy, 14, 0xFF0B0B10);
-        disc(g, cx, cy, 12, WHITE);
+        disc(g, cx, cy, 12, Camera.videoMode ? 0xFFE0344A : WHITE);
         button(cx - 16, cy - 16, 32, 32, () -> {
             Held.out = false;
             onClose();
@@ -1901,7 +2053,7 @@ public class PhoneScreen extends Screen {
             Camera.selfie = !Camera.selfie;
             Camera.preview(minecraft);
         });
-        g.centeredText(font, "Saved in Gallery", left + W / 2, top + 216, GREY);
+        g.centeredText(font, Camera.videoMode ? "6 second clips" : "Saved in Gallery", left + W / 2, top + 216, GREY);
     }
 
     /** One line of the gallery: a day heading, or up to three photos. */

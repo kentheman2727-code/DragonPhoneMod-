@@ -4,6 +4,13 @@ import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.Screenshot;
+import com.mojang.blaze3d.platform.NativeImage;
+
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** The phone's camera: zoom, a grid while you frame the shot, a self-timer and a selfie view. Photos have no HUD. */
 public final class Camera {
@@ -13,6 +20,15 @@ public final class Camera {
     public static int timerIndex;
     public static boolean grid = true;
     public static boolean selfie;
+    /** Photo or a short video clip. */
+    public static boolean videoMode;
+
+    private static boolean recording;
+    private static byte[][] recFrames = new byte[Clips.MAX_FRAMES][];
+    private static int recAsked;
+    private static final AtomicInteger RECEIVED = new AtomicInteger();
+    private static int recTicks;
+    private static int recWait;
 
     private static int countdown = -1;
     private static int shot;
@@ -88,6 +104,7 @@ public final class Camera {
         client.options.fov().set(Math.max(30, Math.round(savedFov / ZOOMS[zoomIndex])));
         if (selfie) client.options.setCameraType(CameraType.THIRD_PERSON_FRONT);
         countdown = Math.max(5, TIMERS[timerIndex] * 20);
+        if (videoMode) PhoneClient.popup("Recording a 6 second clip");
     }
 
     public static void tick(Minecraft client) {
@@ -96,11 +113,34 @@ public final class Camera {
             restore(client);
             return;
         }
+        if (recording) {
+            if (recAsked < Clips.MAX_FRAMES) {
+                if (recTicks++ % 4 == 0) {
+                    int index = recAsked++;
+                    Screenshot.takeScreenshot(client.gameRenderer.mainRenderTarget(), image -> {
+                        recFrames[index] = encode(image);
+                        RECEIVED.incrementAndGet();
+                    });
+                }
+            } else if (RECEIVED.get() >= recAsked || ++recWait > 100) {
+                finishClip(client);
+            }
+            return;
+        }
         if (countdown > 0) {
             if (--countdown == 0) {
                 countdown = -1;
                 if (!client.gui.hud.isHidden()) client.gui.hud.toggle();
-                shot = 3;
+                if (videoMode) {
+                    recording = true;
+                    recFrames = new byte[Clips.MAX_FRAMES][];
+                    recAsked = 0;
+                    RECEIVED.set(0);
+                    recTicks = 0;
+                    recWait = 0;
+                } else {
+                    shot = 3;
+                }
             }
         } else if (shot > 0) {
             if (--shot == 0) {
@@ -116,9 +156,62 @@ public final class Camera {
         }
     }
 
+    /** One small picture of what the game is showing, in 16:9, for a clip. */
+    private static byte[] encode(NativeImage image) {
+        try {
+            int sw = image.getWidth();
+            int sh = image.getHeight();
+            int cw = sw;
+            int ch = sh;
+            if (sw * 9 > sh * 16) cw = sh * 16 / 9;
+            else ch = sw * 9 / 16;
+            int x0 = (sw - cw) / 2;
+            int y0 = (sh - ch) / 2;
+            BufferedImage out = new BufferedImage(192, 108, BufferedImage.TYPE_INT_RGB);
+            for (int ty = 0; ty < 108; ty++) {
+                for (int tx = 0; tx < 192; tx++) {
+                    int r = 0;
+                    int g = 0;
+                    int b = 0;
+                    for (int i = 0; i < 2; i++) {
+                        for (int j = 0; j < 2; j++) {
+                            int sx = Math.min(sw - 1, x0 + (int) ((tx + (i + 0.5f) / 2f) * cw / 192f));
+                            int sy = Math.min(sh - 1, y0 + (int) ((ty + (j + 0.5f) / 2f) * ch / 108f));
+                            int argb = image.getPixel(sx, sy);
+                            r += argb >> 16 & 255;
+                            g += argb >> 8 & 255;
+                            b += argb & 255;
+                        }
+                    }
+                    out.setRGB(tx, ty, (r / 4) << 16 | (g / 4) << 8 | b / 4);
+                }
+            }
+            return Pictures.jpeg(out, 0.5f);
+        } catch (IOException e) {
+            return null;
+        } finally {
+            image.close();
+        }
+    }
+
+    private static void finishClip(Minecraft client) {
+        List<byte[]> frames = new ArrayList<>();
+        for (byte[] frame : recFrames) {
+            if (frame != null) frames.add(frame);
+        }
+        restore(client);
+        if (frames.size() < 5) {
+            PhoneClient.popup("The video did not work");
+            return;
+        }
+        byte[] clip = Clips.pack(frames, Clips.FPS);
+        PhoneClient.popup(Clips.save(clip) != null ? "Video saved (" + frames.size() / Clips.FPS + "s)" : "Could not save the video");
+    }
+
     private static void restore(Minecraft client) {
         if (!active) return;
         active = false;
+        recording = false;
         client.options.fov().set(savedFov);
         client.options.setCameraType(savedView);
         if (client.gui.hud.isHidden() != savedHide) client.gui.hud.toggle();

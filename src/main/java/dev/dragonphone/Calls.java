@@ -187,6 +187,9 @@ public final class Calls {
             case "hangup" -> end(server, id);
             case "live" -> live(player, packet.target(), packet.text());
             case "photo" -> photo(player, packet.target(), packet.text());
+            case "feed_list", "feed_get", "feed_post", "feed_like", "feed_del" -> {
+                if (hasPhone(player)) Feed.handle(player, packet);
+            }
             case "cam", "frame" -> toPartner(server, id, call, packet.action(), packet.text());
             case "pose" -> pose(server, id, packet.text().equals("out"));
             default -> {
@@ -260,11 +263,11 @@ public final class Calls {
         return connection != null && connection.isInstalled() ? connection : null;
     }
 
-    private static boolean hasPhone(ServerPlayer player) {
+    static boolean hasPhone(ServerPlayer player) {
         return player != null && ServerPlayNetworking.canSend(player, Net.ToClient.TYPE);
     }
 
-    private static void send(ServerPlayer player, String event, String other, String text) {
+    static void send(ServerPlayer player, String event, String other, String text) {
         ServerPlayNetworking.send(player, new Net.ToClient(event, other, text));
     }
 }
