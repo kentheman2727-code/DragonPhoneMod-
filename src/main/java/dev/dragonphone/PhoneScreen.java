@@ -45,7 +45,7 @@ public class PhoneScreen extends Screen {
     private static final int SLATE = 0xFF686478;
     private static final int RED = 0xFFD23C46;
 
-    private enum Page {HOME, PEOPLE, CHAT, SETTINGS, CLOCK, COMPASS, LOCK, PICKER, VIEW, GAME, DASH, STORE, SNAKE, HOP, CHESS, SETUP, MUSIC, ABOUT, CAMERA, GALLERY}
+    private enum Page {HOME, PEOPLE, CHAT, SETTINGS, CLOCK, COMPASS, LOCK, PICKER, VIEW, GAME, DASH, STORE, SNAKE, HOP, CHESS, WATCH, SETUP, MUSIC, ABOUT, CAMERA, GALLERY}
 
     private record Button(int x, int y, int w, int h, Runnable action) {
     }
@@ -83,14 +83,14 @@ public class PhoneScreen extends Screen {
         input = null;
         if (wantsInput()) {
             input = new EditBox(font, left + 10, top + H - 30, page == Page.CHAT ? W - 40 : W - 20, 16, Component.literal("Type here"));
-            input.setMaxLength(page == Page.CHAT ? 200 : 17);
-            input.setHint(Component.literal(page == Page.CHAT ? "Message" : "Add a name"));
+            input.setMaxLength(page == Page.CHAT || page == Page.WATCH ? 200 : 17);
+            input.setHint(Component.literal(page == Page.CHAT ? "Message" : page == Page.WATCH ? "Search or paste a link" : "Add a name"));
             addRenderableWidget(input);
         }
     }
 
     private boolean wantsInput() {
-        return page == Page.CHAT && !callShowing() || page == Page.PEOPLE && PhoneClient.callState == CallState.NONE;
+        return page == Page.CHAT && !callShowing() || page == Page.WATCH || page == Page.PEOPLE && PhoneClient.callState == CallState.NONE;
     }
 
     @Override
@@ -203,6 +203,7 @@ public class PhoneScreen extends Screen {
                 case SNAKE -> drawSnake(g);
                 case HOP -> drawHop(g);
                 case CHESS -> drawChess(g);
+                case WATCH -> drawWatch(g);
                 case SETTINGS -> drawSettings(g);
                 case SETUP -> drawSetup(g);
                 case MUSIC -> drawMusic(g);
@@ -229,6 +230,7 @@ public class PhoneScreen extends Screen {
             case "cubedash" -> Page.DASH;
             case "snake" -> Page.SNAKE;
             case "chess" -> Page.CHESS;
+            case "watch" -> Page.WATCH;
             default -> Page.HOP;
         };
     }
@@ -952,6 +954,46 @@ public class PhoneScreen extends Screen {
             }
             y += 25;
         }
+    }
+
+    // ---- Watch ----
+
+    /** Opens a YouTube link, or a YouTube search for what was typed, in your web browser. */
+    private void watch(String typed) {
+        typed = typed.strip();
+        String address;
+        String lower = typed.toLowerCase(Locale.ROOT);
+        if (typed.isEmpty()) {
+            address = "https://www.youtube.com/";
+        } else if ((lower.startsWith("https://") || lower.startsWith("http://"))
+                && (lower.contains("youtube.com/") || lower.contains("youtu.be/"))) {
+            address = typed;
+        } else {
+            address = "https://www.youtube.com/results?search_query="
+                    + java.net.URLEncoder.encode(typed, java.nio.charset.StandardCharsets.UTF_8);
+        }
+        try {
+            Util.getPlatform().openUri(java.net.URI.create(address));
+            PhoneClient.popup("Opening in your browser");
+        } catch (IllegalArgumentException e) {
+            PhoneClient.popup("That link did not work");
+        }
+        if (input != null) input.setValue("");
+    }
+
+    private void drawWatch(GuiGraphicsExtractor g) {
+        screenFill(g, 20, H - 10, 0xF01A1636, 0xF00C0A1C);
+        g.text(font, "Watch", left + 10, top + 22, WHITE, false);
+        g.text(font, "Plays in your browser", left + 10, top + 34, GREY, false);
+        small(g, left + 8, top + 50, W - 16, "Open YouTube", RED, () -> watch(""));
+        g.text(font, "Quick searches", left + 10, top + 74, GREY, false);
+        String[] searches = {"Minecraft", "Music", "Gaming", "Funny videos", "News"};
+        for (int i = 0; i < searches.length; i++) {
+            String search = searches[i];
+            small(g, left + 8, top + 86 + i * 20, W - 16, search, SLATE, () -> watch(search));
+        }
+        g.text(font, "Type a search or paste", left + 10, top + H - 54, GREY, false);
+        g.text(font, "a link below, then Enter", left + 10, top + H - 44, GREY, false);
     }
 
     // ---- Chess ----
@@ -2049,6 +2091,8 @@ public class PhoneScreen extends Screen {
             if (page == Page.CHAT && !typed.isEmpty()) {
                 PhoneClient.send("msg", chatWith, typed);
                 input.setValue("");
+            } else if (page == Page.WATCH) {
+                watch(typed);
             } else if (page == Page.PEOPLE && Contacts.valid(typed)) {
                 Contacts.NAMES.add(typed);
                 Contacts.save();
