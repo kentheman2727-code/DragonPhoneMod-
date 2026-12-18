@@ -45,7 +45,7 @@ public class PhoneScreen extends Screen {
     private static final int SLATE = 0xFF686478;
     private static final int RED = 0xFFD23C46;
 
-    private enum Page {HOME, PEOPLE, CHAT, SETTINGS, CLOCK, COMPASS, LOCK, PICKER, VIEW, GAME, DASH, STORE, SNAKE, HOP, SETUP, MUSIC, ABOUT, CAMERA, GALLERY}
+    private enum Page {HOME, PEOPLE, CHAT, SETTINGS, CLOCK, COMPASS, LOCK, PICKER, VIEW, GAME, DASH, STORE, SNAKE, HOP, CHESS, SETUP, MUSIC, ABOUT, CAMERA, GALLERY}
 
     private record Button(int x, int y, int w, int h, Runnable action) {
     }
@@ -100,6 +100,7 @@ public class PhoneScreen extends Screen {
 
     private void open(Page next) {
         dash.release();
+        if (next == Page.DASH) dashMenu = true;
         if (page == Page.CAMERA && next != Page.CAMERA) Camera.endPreview(minecraft);
         if (next == Page.CAMERA) {
             Camera.preview(minecraft);
@@ -201,6 +202,7 @@ public class PhoneScreen extends Screen {
                 case STORE -> drawStore(g);
                 case SNAKE -> drawSnake(g);
                 case HOP -> drawHop(g);
+                case CHESS -> drawChess(g);
                 case SETTINGS -> drawSettings(g);
                 case SETUP -> drawSetup(g);
                 case MUSIC -> drawMusic(g);
@@ -226,6 +228,7 @@ public class PhoneScreen extends Screen {
             case "gemgrid" -> Page.GAME;
             case "cubedash" -> Page.DASH;
             case "snake" -> Page.SNAKE;
+            case "chess" -> Page.CHESS;
             default -> Page.HOP;
         };
     }
@@ -741,6 +744,10 @@ public class PhoneScreen extends Screen {
 
     private void drawDash(GuiGraphicsExtractor g) {
         if (dashBest < 0) loadDashBest();
+        if (dashMenu) {
+            drawDashMenu(g);
+            return;
+        }
         long now = System.nanoTime();
         double seconds = Math.min(0.05, (now - dashClock) / 1e9);
         dashClock = now;
@@ -751,9 +758,15 @@ public class PhoneScreen extends Screen {
             saveDashBest();
         }
 
+        trackLevel();
         screenFill(g, 20, H - 10, 0xF01A1636, 0xF00C0A1C);
-        g.centeredText(font, "Score " + dash.score(), left + W / 2, top + 24, WHITE);
-        g.centeredText(font, "Best " + Math.max(dashBest, dash.score()), left + W / 2, top + 35, GREY);
+        if (dash.level >= 0) {
+            g.centeredText(font, dash.percent() + "%", left + W / 2, top + 24, WHITE);
+            g.centeredText(font, CubeDash.LEVELS.get(dash.level).name(), left + W / 2, top + 35, GREY);
+        } else {
+            g.centeredText(font, "Score " + dash.score(), left + W / 2, top + 24, WHITE);
+            g.centeredText(font, "Best " + Math.max(dashBest, dash.score()), left + W / 2, top + 35, GREY);
+        }
 
         int fx = left + DASH_X;
         int fy = top + DASH_Y;
@@ -804,6 +817,21 @@ public class PhoneScreen extends Screen {
             }
         }
 
+        if (dash.level >= 0) {
+            // the finish line, a chequered wall
+            int lineX = fx + (int) Math.round((dash.length() - camera) * TILE);
+            if (lineX < fx + DASH_W) {
+                for (int y = fy; y < ground; y += 5) {
+                    for (int k = 0; k < 2; k++) {
+                        dashFill(g, lineX + k * 5, y, lineX + k * 5 + 5, y + 5, (y / 5 + k) % 2 == 0 ? 0xFFFFFFFF : 0xFF1B1B26);
+                    }
+                }
+            }
+            // how far through the level
+            g.fill(fx, fy - 4, fx + DASH_W, fy - 2, 0xFF2A2060);
+            g.fill(fx, fy - 4, fx + DASH_W * dash.percent() / 100, fy - 2, 0xFF6AD8FF);
+        }
+
         int cubeX = fx + DASH_LEAD * TILE;
         int cubeY = ground - (int) Math.round(dash.y * TILE);
         if (dash.state == CubeDash.State.DEAD) {
@@ -829,18 +857,321 @@ public class PhoneScreen extends Screen {
         }
 
         g.text(font, "Attempt " + dash.attempts, fx + 4, fy + 4, 0x90FFFFFF, false);
+        if (dash.state == CubeDash.State.WON) {
+            round(g, fx + 8, fy + 26, DASH_W - 16, 38, 0xE0141022);
+            g.centeredText(font, "Level complete!", left + W / 2, fy + 32, 0xFF78DC82);
+            if (dash.level < CubeDash.LEVELS.size() - 1) {
+                g.centeredText(font, "Next: " + CubeDash.LEVELS.get(dash.level + 1).name(), left + W / 2, fy + 44, WHITE);
+            }
+            if (dash.deadFor > 0.8) g.centeredText(font, "Click to go on", left + W / 2, fy + 54, GREY);
+        }
         if (dash.state == CubeDash.State.READY) {
             round(g, fx + 14, fy + 30, DASH_W - 28, 28, 0xE0141022);
             g.centeredText(font, "Click or hold Space", left + W / 2, fy + 36, WHITE);
             g.centeredText(font, "to jump", left + W / 2, fy + 46, GREY);
         } else if (dash.state == CubeDash.State.DEAD) {
             round(g, fx + 14, fy + 30, DASH_W - 28, 28, 0xE0141022);
-            g.centeredText(font, "Crashed at " + dash.score(), left + W / 2, fy + 36, WHITE);
+            g.centeredText(font, "Crashed at " + (dash.level >= 0 ? dash.percent() + "%" : Integer.toString(dash.score())), left + W / 2, fy + 36, WHITE);
             if (dash.deadFor > 0.35) g.centeredText(font, "Click to retry", left + W / 2, fy + 46, GREY);
         }
         g.centeredText(font, "Hold to keep jumping", left + W / 2, fy + DASH_H + 10, GREY);
 
+        small(g, left + 4, top + 20, 30, "Menu", SLATE, () -> {
+            dash.release();
+            dashMenu = true;
+        });
         button(left, top + 20, W, H - 34, dash::press);
+    }
+
+    private static boolean dashMenu = true;
+    private static final int[] LEVEL_BEST = new int[CubeDash.LEVELS.size()];
+    private static boolean levelsLoaded;
+    private static final Path LEVEL_FILE = FabricLoader.getInstance().getConfigDir().resolve("dragonphone_cubedash_levels.txt");
+
+    private static void loadLevels() {
+        if (levelsLoaded) return;
+        levelsLoaded = true;
+        try {
+            if (Files.exists(LEVEL_FILE)) {
+                String[] parts = Files.readString(LEVEL_FILE).strip().split(",");
+                for (int i = 0; i < Math.min(parts.length, LEVEL_BEST.length); i++) LEVEL_BEST[i] = Integer.parseInt(parts[i].strip());
+            }
+        } catch (IOException | NumberFormatException e) {
+            System.err.println("Phone Mod could not read the Cube Dash levels: " + e.getMessage());
+        }
+    }
+
+    private static void saveLevels() {
+        StringBuilder text = new StringBuilder();
+        for (int best : LEVEL_BEST) text.append(text.length() == 0 ? "" : ",").append(best);
+        try {
+            Files.writeString(LEVEL_FILE, text.toString());
+        } catch (IOException e) {
+            System.err.println("Phone Mod could not save the Cube Dash levels: " + e.getMessage());
+        }
+    }
+
+    /** Remembers how far you got in a level. */
+    private static void trackLevel() {
+        loadLevels();
+        if (dash.level < 0) return;
+        if (dash.state != CubeDash.State.DEAD && dash.state != CubeDash.State.WON) return;
+        int reached = dash.state == CubeDash.State.WON ? 100 : dash.percent();
+        if (reached > LEVEL_BEST[dash.level]) {
+            LEVEL_BEST[dash.level] = reached;
+            saveLevels();
+        }
+    }
+
+    private void drawDashMenu(GuiGraphicsExtractor g) {
+        loadLevels();
+        screenFill(g, 20, H - 10, 0xF01A1636, 0xF00C0A1C);
+        g.text(font, "Cube Dash", left + 10, top + 22, WHITE, false);
+        int y = 36;
+        round(g, left + 8, top + y, W - 16, 22, 0xC0241956);
+        g.text(font, "Endless", left + 14, top + y + 4, WHITE, false);
+        g.text(font, "Best " + Math.max(0, dashBest), left + 14, top + y + 13, GREY, false);
+        small(g, left + W - 46, top + y + 3, 34, "Play", GREEN, () -> {
+            dash.startEndless();
+            dashMenu = false;
+        });
+        y += 26;
+        for (int i = 0; i < CubeDash.LEVELS.size(); i++) {
+            CubeDash.Level level = CubeDash.LEVELS.get(i);
+            boolean open = i == 0 || LEVEL_BEST[i - 1] >= 100;
+            round(g, left + 8, top + y, W - 16, 22, open ? 0xC0141022 : 0x90141022);
+            g.text(font, (i + 1) + ". " + level.name(), left + 14, top + y + 4, open ? WHITE : GREY, false);
+            String note = !open ? "Locked" : LEVEL_BEST[i] >= 100 ? "Complete" : LEVEL_BEST[i] > 0 ? "Best " + LEVEL_BEST[i] + "%" : "New";
+            g.text(font, note, left + 14, top + y + 13, LEVEL_BEST[i] >= 100 ? 0xFF78DC82 : GREY, false);
+            if (open) {
+                int index = i;
+                small(g, left + W - 46, top + y + 3, 34, "Play", BLUE, () -> {
+                    dash.startLevel(index);
+                    dashMenu = false;
+                });
+            }
+            y += 25;
+        }
+    }
+
+    // ---- Chess ----
+
+    private static final String[][] SPRITES = {
+            {"........", "...##...", "..####..", "...##...", "...##...", "..####..", ".######.", "........"},
+            {"...##...", "..####..", ".######.", ".##.###.", "....###.", "...####.", "..#####.", ".######."},
+            {"...##...", "..####..", "..#.##..", "..####..", "...##...", "..####..", "...##...", ".######."},
+            {".#.##.#.", ".######.", "..####..", "..####..", "..####..", "..####..", ".######.", ".######."},
+            {"#.#..#.#", ".#.##.#.", "..####..", "..####..", "...##...", "..####..", ".######.", ".######."},
+            {"...##...", ".######.", "...##...", "..####..", "..####..", "...##...", "..####..", ".######."}};
+
+    private static Chess chess = new Chess();
+    /** 0 easy computer, 1 hard computer, 2 two players. */
+    private static int chessMode = -1;
+    private static boolean chessMenu = true;
+    private static int chessSelected = -1;
+    private static List<Integer> chessTargets = List.of();
+    private static final java.util.ArrayDeque<Chess> CHESS_HISTORY = new java.util.ArrayDeque<>();
+    private static Chess.Status chessStatus = Chess.Status.PLAYING;
+    private static boolean chessFlip;
+    private static volatile boolean chessThinking;
+    private static volatile int chessReply = -1;
+    private static int chessGame;
+    private static final Random CHESS_RANDOM = new Random();
+
+    private static void chessStart(int mode) {
+        chessGame++;
+        chess = new Chess();
+        chessMode = mode;
+        chessMenu = false;
+        chessSelected = -1;
+        chessTargets = List.of();
+        CHESS_HISTORY.clear();
+        chessStatus = Chess.Status.PLAYING;
+        chessThinking = false;
+        chessReply = -1;
+        chessFlip = false;
+    }
+
+    private static boolean computerTurn() {
+        return chessMode >= 0 && chessMode < 2 && !chess.whiteToMove;
+    }
+
+    private static void chessPlay(int move) {
+        CHESS_HISTORY.push(chess.copy());
+        chess.apply(move);
+        chessSelected = -1;
+        chessTargets = List.of();
+        chessStatus = chess.status();
+    }
+
+    private static void chessTap(int square) {
+        if (chessStatus != Chess.Status.PLAYING || chessThinking || computerTurn()) return;
+        for (int move : chessTargets) {
+            if (Chess.to(move) == square) {
+                chessPlay(move);
+                return;
+            }
+        }
+        int piece = chess.board[square];
+        if (piece != 0 && (piece > 0) == chess.whiteToMove) {
+            chessSelected = square;
+            chessTargets = chess.movesFrom(square);
+        } else {
+            chessSelected = -1;
+            chessTargets = List.of();
+        }
+    }
+
+    private static void chessUndo() {
+        if (chessThinking || CHESS_HISTORY.isEmpty()) return;
+        chess = CHESS_HISTORY.pop();
+        // against the computer, take back its move too so it is your turn again
+        if (chessMode < 2 && !chess.whiteToMove && !CHESS_HISTORY.isEmpty()) chess = CHESS_HISTORY.pop();
+        chessSelected = -1;
+        chessTargets = List.of();
+        chessStatus = chess.status();
+    }
+
+    private void drawChessMenu(GuiGraphicsExtractor g) {
+        g.text(font, "Chess", left + 10, top + 22, WHITE, false);
+        String[] names = {"Easy computer", "Hard computer", "Two players"};
+        String[] notes = {"You are white. It makes", "You are white. It plans", "Take turns on the same"};
+        String[] more = {"quick, simple moves.", "a few moves ahead.", "phone. White first."};
+        for (int i = 0; i < 3; i++) {
+            int y = 40 + i * 50;
+            round(g, left + 8, top + y, W - 16, 44, 0xC0141022);
+            g.text(font, names[i], left + 14, top + y + 5, WHITE, false);
+            g.text(font, notes[i], left + 14, top + y + 18, GREY, false);
+            g.text(font, more[i], left + 14, top + y + 28, GREY, false);
+            int mode = i;
+            button(left + 8, top + y, W - 16, 44, () -> chessStart(mode));
+        }
+        if (chessMode >= 0 && chess.lastMove >= 0) {
+            small(g, left + 30, top + 192, 70, "Back to game", BLUE, () -> chessMenu = false);
+        }
+    }
+
+    private void drawPiece(GuiGraphicsExtractor g, int piece, int x, int y) {
+        boolean white = piece > 0;
+        String[] sprite = SPRITES[Math.abs(piece) - 1];
+        int fill = white ? 0xFFFFFFFF : 0xFF1A1426;
+        int edge = white ? 0xFF2A2140 : 0xFFD8D0F0;
+        g.pose().pushMatrix();
+        g.pose().translate(x + 1, y + 1);
+        g.pose().scale(1.5f, 1.5f);
+        float[][] offsets = {{-0.5f, 0}, {0.5f, 0}, {0, -0.5f}, {0, 0.5f}};
+        for (float[] o : offsets) spriteRows(g, sprite, o[0], o[1], edge);
+        spriteRows(g, sprite, 0, 0, fill);
+        g.pose().popMatrix();
+    }
+
+    private static void spriteRows(GuiGraphicsExtractor g, String[] sprite, float dx, float dy, int colour) {
+        g.pose().pushMatrix();
+        g.pose().translate(dx, dy);
+        for (int row = 0; row < 8; row++) {
+            int column = 0;
+            while (column < 8) {
+                if (sprite[row].charAt(column) != '#') {
+                    column++;
+                    continue;
+                }
+                int start = column;
+                while (column < 8 && sprite[row].charAt(column) == '#') column++;
+                g.fill(start, row, column, row + 1, colour);
+            }
+        }
+        g.pose().popMatrix();
+    }
+
+    private void drawChess(GuiGraphicsExtractor g) {
+        screenFill(g, 20, H - 10, 0xF01A1636, 0xF00C0A1C);
+        if (chessMenu || chessMode < 0) {
+            drawChessMenu(g);
+            return;
+        }
+        // the computer answers on its own thread so the game never freezes
+        if (chessReply >= 0) {
+            int reply = chessReply;
+            chessReply = -1;
+            chessThinking = false;
+            chessPlay(reply);
+        } else if (!inHand && computerTurn() && chessStatus == Chess.Status.PLAYING && !chessThinking) {
+            chessThinking = true;
+            int game = chessGame;
+            Chess snapshot = chess.copy();
+            int level = chessMode;
+            java.util.concurrent.CompletableFuture.supplyAsync(() -> snapshot.bestMove(level, new Random()))
+                    .thenAccept(move -> {
+                        if (game == chessGame && move >= 0) chessReply = move;
+                        else chessThinking = false;
+                    });
+        }
+
+        String status;
+        int colour = WHITE;
+        switch (chessStatus) {
+            case CHECKMATE -> {
+                status = "Checkmate! " + (chess.whiteToMove ? "Black" : "White") + " wins";
+                colour = 0xFF78DC82;
+            }
+            case STALEMATE -> status = "Stalemate, a draw";
+            case DRAW -> status = "A draw";
+            default -> {
+                boolean check = chess.inCheck(chess.whiteToMove);
+                String side = chess.whiteToMove ? "White" : "Black";
+                if (chessThinking) status = "Thinking...";
+                else if (computerTurn()) status = "Computer's move";
+                else status = check ? side + " is in check!" : (chessMode == 2 ? side + " to move" : "Your move");
+                if (check) colour = 0xFFFF8A9A;
+            }
+        }
+        g.centeredText(font, status, left + W / 2, top + 24, colour);
+        String mode = chessMode == 0 ? "Easy computer" : chessMode == 1 ? "Hard computer" : "Two players";
+        g.centeredText(font, mode, left + W / 2, top + 35, GREY);
+
+        int size = 14;
+        int bx = left + 9;
+        int by = top + 48;
+        g.fill(bx - 2, by - 2, bx + size * 8 + 2, by + size * 8 + 2, 0xFF4A3C8C);
+        int kingSquare = -1;
+        if (chess.inCheck(chess.whiteToMove)) {
+            for (int i = 0; i < 64; i++) {
+                if (chess.board[i] == (chess.whiteToMove ? Chess.KING : -Chess.KING)) kingSquare = i;
+            }
+        }
+        for (int row = 0; row < 8; row++) {
+            for (int column = 0; column < 8; column++) {
+                int rank = chessFlip ? row : 7 - row;
+                int file = chessFlip ? 7 - column : column;
+                int square = rank * 8 + file;
+                int x = bx + column * size;
+                int y = by + row * size;
+                g.fill(x, y, x + size, y + size, (rank + file) % 2 == 0 ? 0xFF5B46A8 : 0xFFB9A9E6);
+                if (chess.lastMove >= 0 && (Chess.from(chess.lastMove) == square || Chess.to(chess.lastMove) == square)) {
+                    g.fill(x, y, x + size, y + size, 0x60FFE066);
+                }
+                if (square == kingSquare) g.fill(x, y, x + size, y + size, 0x90FF3030);
+                if (square == chessSelected) g.fill(x, y, x + size, y + size, 0xA0FFD54A);
+                if (chess.board[square] != 0) drawPiece(g, chess.board[square], x, y);
+                for (int move : chessTargets) {
+                    if (Chess.to(move) != square) continue;
+                    if (chess.board[square] != 0) {
+                        g.fill(x, y, x + size, y + 2, 0xE030E070);
+                        g.fill(x, y + size - 2, x + size, y + size, 0xE030E070);
+                        g.fill(x, y, x + 2, y + size, 0xE030E070);
+                        g.fill(x + size - 2, y, x + size, y + size, 0xE030E070);
+                    } else {
+                        g.fill(x + 5, y + 5, x + 9, y + 9, 0xE030E070);
+                    }
+                }
+                button(x, y, size, size, () -> chessTap(square));
+            }
+        }
+
+        small(g, left + 8, top + 170, 36, "Menu", SLATE, () -> chessMenu = true);
+        small(g, left + 47, top + 170, 36, "Undo", SLATE, PhoneScreen::chessUndo);
+        small(g, left + 86, top + 170, 36, "Flip", SLATE, () -> chessFlip = !chessFlip);
+        small(g, left + 8, top + 190, 114, "New game", BLUE, () -> chessStart(chessMode));
     }
 
     private static final Snake snake = new Snake(new Random());
@@ -858,17 +1189,17 @@ public class PhoneScreen extends Screen {
         g.text(font, "App Store", left + 10, top + 22, WHITE, false);
         int y = 34;
         for (Apps.Game game : Apps.GAMES) {
-            round(g, left + 8, top + y, W - 16, 40, 0xC0141022);
-            app(g, game.icon(), 14, y + 8, 24, () -> {
+            round(g, left + 8, top + y, W - 16, 34, 0xC0141022);
+            app(g, game.icon(), 14, y + 6, 22, () -> {
             });
-            g.text(font, game.name(), left + 44, top + y + 6, WHITE, false);
+            g.text(font, game.name(), left + 42, top + y + 4, WHITE, false);
             if (Apps.installed(game.id())) {
-                small(g, left + 44, top + y + 20, 34, "Open", BLUE, () -> open(pageOf(game.id())));
-                small(g, left + 82, top + y + 20, 38, "Delete", RED, () -> Apps.remove(game.id()));
+                small(g, left + 42, top + y + 16, 34, "Open", BLUE, () -> open(pageOf(game.id())));
+                small(g, left + 80, top + y + 16, 40, "Delete", RED, () -> Apps.remove(game.id()));
             } else {
-                small(g, left + 44, top + y + 20, 34, "Get", GREEN, () -> Apps.install(game.id()));
+                small(g, left + 42, top + y + 16, 34, "Get", GREEN, () -> Apps.install(game.id()));
             }
-            y += 42;
+            y += 36;
         }
     }
 
@@ -1674,7 +2005,7 @@ public class PhoneScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
-        if (page == Page.DASH && event.key() == GLFW.GLFW_KEY_SPACE) {
+        if (page == Page.DASH && !dashMenu && event.key() == GLFW.GLFW_KEY_SPACE) {
             dash.press();
             return true;
         }

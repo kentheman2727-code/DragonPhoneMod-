@@ -19,7 +19,8 @@ public final class Apps {
             new Game("gemgrid", "Gem Grid", "gemgrid"),
             new Game("cubedash", "Cube Dash", "cubedash"),
             new Game("snake", "Snake", "snake"),
-            new Game("skyhop", "Sky Hop", "skyhop"));
+            new Game("skyhop", "Sky Hop", "skyhop"),
+            new Game("chess", "Chess", "chess"));
 
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("dragonphone_apps.txt");
     /** In the order they were installed, which is the order they show on the home screen. */

@@ -9,7 +9,19 @@ import java.util.Random;
  * Everything is measured in tiles, with y going up from the ground.
  */
 public final class CubeDash {
-    public enum State {READY, PLAYING, DEAD}
+    public enum State {READY, PLAYING, DEAD, WON}
+
+    /** One of the set levels: how long it is, how fast, how hard the patterns get. */
+    public record Level(String name, int length, double speed, int kinds, long seed) {
+    }
+
+    public static final List<Level> LEVELS = List.of(
+            new Level("First Steps", 70, 6.5, 2, 11),
+            new Level("Spike Valley", 100, 7.0, 3, 22),
+            new Level("Block Party", 130, 7.5, 5, 33),
+            new Level("Skyline", 160, 8.0, 6, 44),
+            new Level("Neon Rush", 200, 8.8, 8, 55),
+            new Level("Dragon Run", 260, 9.6, 8, 66));
 
     /** A solid block that can be landed on but kills from the side. */
     public record Block(double x, double width, double height) {
@@ -41,11 +53,37 @@ public final class CubeDash {
     private boolean onGround = true;
     private boolean held;
     private double nextPattern;
-    private final Random random;
+    private Random random;
+    private final Random endless;
+    /** The level being played, or -1 for the endless run. */
+    public int level = -1;
 
     public CubeDash(Random random) {
+        this.endless = random;
         this.random = random;
         reset();
+    }
+
+    public void startLevel(int index) {
+        level = index;
+        attempts = 1;
+        reset();
+    }
+
+    public void startEndless() {
+        level = -1;
+        attempts = 1;
+        reset();
+    }
+
+    /** How far through the level, 0 to 100. */
+    public int percent() {
+        if (level < 0) return 0;
+        return (int) Math.min(100, x * 100 / LEVELS.get(level).length());
+    }
+
+    public double length() {
+        return level < 0 ? 0 : LEVELS.get(level).length();
     }
 
     public int score() {
@@ -53,10 +91,12 @@ public final class CubeDash {
     }
 
     public double speed() {
+        if (level >= 0) return LEVELS.get(level).speed();
         return 6.5 + Math.min(3.0, x / 120.0);
     }
 
     private void reset() {
+        random = level >= 0 ? new Random(LEVELS.get(level).seed()) : endless;
         blocks.clear();
         spikes.clear();
         state = State.READY;
@@ -75,6 +115,11 @@ public final class CubeDash {
         held = true;
         if (state == State.READY) {
             state = State.PLAYING;
+        } else if (state == State.WON && deadFor > 0.8) {
+            // on to the next level, or play the last one again
+            level = Math.min(level + 1, LEVELS.size() - 1);
+            attempts = 1;
+            reset();
         } else if (state == State.DEAD && deadFor > 0.35) {
             attempts++;
             reset();
@@ -87,11 +132,16 @@ public final class CubeDash {
     }
 
     public void update(double seconds) {
-        if (state == State.DEAD) deadFor += seconds;
+        if (state == State.DEAD || state == State.WON) deadFor += seconds;
         if (state != State.PLAYING) return;
         int steps = (int) Math.ceil(seconds / STEP);
         double h = seconds / Math.max(1, steps);
         for (int i = 0; i < steps && state == State.PLAYING; i++) step(h);
+        if (level >= 0 && state == State.PLAYING && x >= length()) {
+            state = State.WON;
+            deadFor = 0;
+            held = false;
+        }
         generate();
         blocks.removeIf(b -> b.x + b.width < x - 8);
         spikes.removeIf(s -> s.x + 1 < x - 8);
@@ -148,7 +198,9 @@ public final class CubeDash {
     private void generate() {
         while (nextPattern < x + 24) {
             double at = nextPattern;
-            int kinds = x < 30 ? 2 : x < 80 ? 4 : x < 150 ? 6 : 8;
+            // a level stops making obstacles a little before the finish line
+            if (level >= 0 && at > length() - 8) return;
+            int kinds = level >= 0 ? LEVELS.get(level).kinds() : x < 30 ? 2 : x < 80 ? 4 : x < 150 ? 6 : 8;
             double width;
             switch (pick(kinds)) {
                 case 0 -> {
