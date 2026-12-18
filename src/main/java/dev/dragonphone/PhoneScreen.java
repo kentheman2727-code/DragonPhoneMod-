@@ -100,6 +100,7 @@ public class PhoneScreen extends Screen {
     }
 
     private void open(Page next) {
+        zoomPhoto = false;
         dash.release();
         if (page == Page.WATCH && next != Page.WATCH) Web.close();
         if (next == Page.FEED && page != Page.COMPOSE) Social.refresh();
@@ -597,10 +598,27 @@ public class PhoneScreen extends Screen {
         }
     }
 
+    private boolean zoomPhoto;
+
     private void drawView(GuiGraphicsExtractor g) {
-        small(g, left + 6, top + 21, 16, "<", SLATE, () -> open(viewBack));
         Identifier sharp = viewingFile == null ? null : Pictures.big(viewingFile);
-        picture(g, sharp != null ? sharp : viewing, left + 7, top + 60, 116, 65);
+        Identifier shown = sharp != null ? sharp : viewing;
+        if (zoomPhoto) {
+            // the photo big, over the whole game window; tap anywhere to close
+            g.fill(0, 0, width, height, 0xE6000000);
+            int pw = Math.min(width - 16, (height - 40) * 16 / 9);
+            int ph = pw * 9 / 16;
+            int px = (width - pw) / 2;
+            int py = (height - ph) / 2;
+            picture(g, shown, px, py, pw, ph);
+            g.centeredText(font, "Tap anywhere to close", width / 2, py + ph + 8, GREY);
+            button(0, 0, width, height, () -> zoomPhoto = false);
+            return;
+        }
+        small(g, left + 6, top + 21, 16, "<", SLATE, () -> open(viewBack));
+        picture(g, shown, left + 7, top + 60, 116, 65);
+        button(left + 7, top + 60, 116, 65, () -> zoomPhoto = true);
+        g.centeredText(font, "Tap the photo to make it big", left + W / 2, top + 146, GREY);
         if (viewingFile != null) {
             var time = java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(viewingFile.lastModified()), java.time.ZoneId.systemDefault());
             g.centeredText(font, time.format(DateTimeFormatter.ofPattern("EEE, MMM d  h:mm a", Locale.ENGLISH)), left + W / 2, top + 134, GREY);

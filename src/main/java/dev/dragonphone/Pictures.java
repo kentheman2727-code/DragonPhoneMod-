@@ -132,7 +132,7 @@ public final class Pictures {
         big = null;
         bigFor = file;
         bigLoading = true;
-        CompletableFuture.supplyAsync(() -> scaled(file, 464, 261)).thenAccept(image -> Minecraft.getInstance().execute(() -> {
+        CompletableFuture.supplyAsync(() -> scaled(file, 960, 540)).thenAccept(image -> Minecraft.getInstance().execute(() -> {
             bigLoading = false;
             if (image != null && file.equals(bigFor)) big = textureOf(image);
         }));
@@ -192,6 +192,22 @@ public final class Pictures {
     /** One picture of a friend's camera during a video call. */
     static Identifier frame(byte[] jpeg) {
         return texture(jpeg);
+    }
+
+    /** Reads a camera picture from a call (no game calls, so it can run away from the game). */
+    static BufferedImage decodeFrame(byte[] jpeg) {
+        if (jpeg.length > 30000) return null;
+        try {
+            BufferedImage picture = ImageIO.read(new ByteArrayInputStream(jpeg));
+            if (picture == null || picture.getWidth() > 320 || picture.getHeight() > 320) return null;
+            return picture;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    static Identifier frameFrom(BufferedImage picture) {
+        return textureOf(picture);
     }
 
     static Identifier localCopy(byte[] jpeg) {

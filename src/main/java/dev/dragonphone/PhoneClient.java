@@ -192,16 +192,23 @@ public class PhoneClient implements ClientModInitializer {
                 if (!on) dropFrame();
             }
             case "frame" -> {
-                try {
-                    Identifier made = Pictures.frame(java.util.Base64.getDecoder().decode(packet.text()));
-                    if (made != null) {
-                        dropFrame();
-                        remoteFrame = made;
-                        remoteCam = true;
-                        lastFrameAt = System.currentTimeMillis();
+                final long mine = ++frameCounter;
+                final String text = packet.text();
+                java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                    try {
+                        return Pictures.decodeFrame(java.util.Base64.getDecoder().decode(text));
+                    } catch (IllegalArgumentException e) {
+                        return null;
                     }
-                } catch (IllegalArgumentException ignored) {
-                }
+                }).thenAccept(image -> Minecraft.getInstance().execute(() -> {
+                    if (image == null || mine < shownFrame) return;
+                    shownFrame = mine;
+                    Identifier made = Pictures.frameFrom(image);
+                    dropFrame();
+                    remoteFrame = made;
+                    remoteCam = true;
+                    lastFrameAt = System.currentTimeMillis();
+                }));
             }
             case "live" -> {
                 String[] part = packet.text().split("\\|");
@@ -262,6 +269,8 @@ public class PhoneClient implements ClientModInitializer {
     /** The newest picture from my friend's camera. */
     public static Identifier remoteFrame;
     private static long lastFrameAt;
+    private static long frameCounter;
+    private static long shownFrame;
     private static int frameTimer = 100;
     private static boolean snapping;
 
@@ -297,7 +306,7 @@ public class PhoneClient implements ClientModInitializer {
             snap(client);
             return;
         }
-        if (camOn && !snapping && ++frameTimer >= 15 && videoPossible() && client.player != null) {
+        if (camOn && !snapping && ++frameTimer >= 4 && videoPossible() && client.player != null) {
             frameTimer = 0;
             Held.suppress = true;
         }
@@ -307,50 +316,58 @@ public class PhoneClient implements ClientModInitializer {
         }
     }
 
+    private static final int FRAME_W = 108;
+    private static final int FRAME_H = 180;
+
     /** Shrinks what the game is showing into a small portrait picture and sends it to my friend. */
     private static void snap(Minecraft client) {
         snapping = true;
         net.minecraft.client.Screenshot.takeScreenshot(client.gameRenderer.mainRenderTarget(), image -> {
-            java.awt.image.BufferedImage out = null;
+            int[] pixels = new int[FRAME_W * FRAME_H];
             try {
                 int sw = image.getWidth();
                 int sh = image.getHeight();
                 int cw = Math.min(sw, (int) (sh * 0.6f));
                 int x0 = (sw - cw) / 2;
-                out = new java.awt.image.BufferedImage(90, 150, java.awt.image.BufferedImage.TYPE_INT_RGB);
-                for (int ty = 0; ty < 150; ty++) {
-                    for (int tx = 0; tx < 90; tx++) {
+                for (int ty = 0; ty < FRAME_H; ty++) {
+                    for (int tx = 0; tx < FRAME_W; tx++) {
                         int r = 0;
                         int gr = 0;
                         int b = 0;
-                        for (int i = 0; i < 3; i++) {
-                            for (int j = 0; j < 3; j++) {
-                                int sx = x0 + (int) ((tx + (i + 0.5f) / 3f) * cw / 90f);
-                                int sy = (int) ((ty + (j + 0.5f) / 3f) * sh / 150f);
+                        for (int i = 0; i < 2; i++) {
+                            for (int j = 0; j < 2; j++) {
+                                int sx = x0 + (int) ((tx + (i + 0.5f) / 2f) * cw / FRAME_W);
+                                int sy = (int) ((ty + (j + 0.5f) / 2f) * sh / FRAME_H);
                                 int argb = image.getPixel(Math.min(sx, sw - 1), Math.min(sy, sh - 1));
                                 r += argb >> 16 & 255;
                                 gr += argb >> 8 & 255;
                                 b += argb & 255;
                             }
                         }
-                        out.setRGB(tx, ty, (r / 9) << 16 | (gr / 9) << 8 | b / 9);
+                        pixels[ty * FRAME_W + tx] = (r / 4) << 16 | (gr / 4) << 8 | b / 4;
                     }
                 }
             } finally {
                 image.close();
             }
-            java.awt.image.BufferedImage done = out;
-            try {
-                byte[] jpeg = Pictures.jpeg(done, 0.55f);
+            // the slow part (making the JPEG) runs away from the game so it does not stutter
+            java.util.concurrent.CompletableFuture.runAsync(() -> {
+                byte[] jpeg = null;
+                try {
+                    java.awt.image.BufferedImage out = new java.awt.image.BufferedImage(FRAME_W, FRAME_H, java.awt.image.BufferedImage.TYPE_INT_RGB);
+                    out.setRGB(0, 0, FRAME_W, FRAME_H, pixels, 0, FRAME_W);
+                    jpeg = Pictures.jpeg(out, 0.6f);
+                    if (jpeg.length > 12000) jpeg = Pictures.jpeg(out, 0.4f);
+                } catch (java.io.IOException ignored) {
+                }
+                byte[] sendable = jpeg;
                 client.execute(() -> {
                     snapping = false;
-                    if (camOn && callState == CallState.ACTIVE) {
-                        send("frame", "", java.util.Base64.getEncoder().encodeToString(jpeg));
+                    if (sendable != null && camOn && callState == CallState.ACTIVE) {
+                        send("frame", "", java.util.Base64.getEncoder().encodeToString(sendable));
                     }
                 });
-            } catch (java.io.IOException e) {
-                client.execute(() -> snapping = false);
-            }
+            });
         });
     }
 

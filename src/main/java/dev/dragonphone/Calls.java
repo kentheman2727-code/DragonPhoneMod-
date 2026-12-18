@@ -56,7 +56,7 @@ public final class Calls {
         if (event.equals("frame")) {
             long now = System.currentTimeMillis();
             Long last = LAST_FRAME.get(id);
-            if (last != null && now - last < 150) return;
+            if (last != null && now - last < 100) return;
             LAST_FRAME.put(id, now);
         }
         UUID other = call.caller.equals(id) ? call.callee : call.caller;
