@@ -115,11 +115,15 @@ public final class Camera {
         }
         if (recording) {
             if (recAsked < Clips.MAX_FRAMES) {
-                if (recTicks++ % 4 == 0) {
+                if (recTicks++ % 2 == 0) {
                     int index = recAsked++;
                     Screenshot.takeScreenshot(client.gameRenderer.mainRenderTarget(), image -> {
-                        recFrames[index] = encode(image);
-                        RECEIVED.incrementAndGet();
+                        int[] pixels = sample(image);
+                        // making the JPEG runs away from the game so recording does not stutter
+                        java.util.concurrent.CompletableFuture.runAsync(() -> {
+                            recFrames[index] = encode(pixels);
+                            RECEIVED.incrementAndGet();
+                        });
                     });
                 }
             } else if (RECEIVED.get() >= recAsked || ++recWait > 100) {
@@ -156,8 +160,12 @@ public final class Camera {
         }
     }
 
-    /** One small picture of what the game is showing, in 16:9, for a clip. */
-    private static byte[] encode(NativeImage image) {
+    private static final int CLIP_W = 160;
+    private static final int CLIP_H = 90;
+
+    /** Shrinks what the game is showing to a small 16:9 picture (quick, so the game does not hang). */
+    private static int[] sample(NativeImage image) {
+        int[] pixels = new int[CLIP_W * CLIP_H];
         try {
             int sw = image.getWidth();
             int sh = image.getHeight();
@@ -167,30 +175,37 @@ public final class Camera {
             else ch = sw * 9 / 16;
             int x0 = (sw - cw) / 2;
             int y0 = (sh - ch) / 2;
-            BufferedImage out = new BufferedImage(192, 108, BufferedImage.TYPE_INT_RGB);
-            for (int ty = 0; ty < 108; ty++) {
-                for (int tx = 0; tx < 192; tx++) {
+            for (int ty = 0; ty < CLIP_H; ty++) {
+                for (int tx = 0; tx < CLIP_W; tx++) {
                     int r = 0;
                     int g = 0;
                     int b = 0;
                     for (int i = 0; i < 2; i++) {
                         for (int j = 0; j < 2; j++) {
-                            int sx = Math.min(sw - 1, x0 + (int) ((tx + (i + 0.5f) / 2f) * cw / 192f));
-                            int sy = Math.min(sh - 1, y0 + (int) ((ty + (j + 0.5f) / 2f) * ch / 108f));
+                            int sx = Math.min(sw - 1, x0 + (int) ((tx + (i + 0.5f) / 2f) * cw / CLIP_W));
+                            int sy = Math.min(sh - 1, y0 + (int) ((ty + (j + 0.5f) / 2f) * ch / CLIP_H));
                             int argb = image.getPixel(sx, sy);
                             r += argb >> 16 & 255;
                             g += argb >> 8 & 255;
                             b += argb & 255;
                         }
                     }
-                    out.setRGB(tx, ty, (r / 4) << 16 | (g / 4) << 8 | b / 4);
+                    pixels[ty * CLIP_W + tx] = (r / 4) << 16 | (g / 4) << 8 | b / 4;
                 }
             }
-            return Pictures.jpeg(out, 0.5f);
-        } catch (IOException e) {
-            return null;
         } finally {
             image.close();
+        }
+        return pixels;
+    }
+
+    private static byte[] encode(int[] pixels) {
+        try {
+            BufferedImage out = new BufferedImage(CLIP_W, CLIP_H, BufferedImage.TYPE_INT_RGB);
+            out.setRGB(0, 0, CLIP_W, CLIP_H, pixels, 0, CLIP_W);
+            return Pictures.jpeg(out, 0.55f);
+        } catch (IOException e) {
+            return null;
         }
     }
 

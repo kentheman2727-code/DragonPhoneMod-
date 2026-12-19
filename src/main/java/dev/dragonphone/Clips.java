@@ -15,8 +15,8 @@ import java.util.List;
  * with "DCL1", then the pictures per second, how many pictures, and each picture with its length.
  */
 public final class Clips {
-    public static final int FPS = 5;
-    public static final int MAX_FRAMES = 30;
+    public static final int FPS = 10;
+    public static final int MAX_FRAMES = 60;
 
     private Clips() {
     }

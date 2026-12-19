@@ -93,6 +93,7 @@ public class PhoneClient implements ClientModInitializer {
             Pictures.tick(client);
             Camera.tick(client);
             videoTick(client);
+            Music.tick();
             Web.tick();
             Social.tick();
             walkWithPhoneOpen(client);

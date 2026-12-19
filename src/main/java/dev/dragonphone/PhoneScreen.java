@@ -2035,7 +2035,7 @@ public class PhoneScreen extends Screen {
         small(g, left + W - 44, top + 17, 16, "^", SLATE, () -> scroll--);
         small(g, left + W - 26, top + 17, 16, "v", SLATE, () -> scroll++);
         int shown = 6;
-        scroll = Math.max(0, Math.min(scroll, Music.DISCS.size() - shown));
+        scroll = Math.max(0, Math.min(scroll, Music.count() - shown));
         int playing = Music.playing();
         for (int row = 0; row < shown; row++) {
             int index = scroll + row;
@@ -2056,7 +2056,7 @@ public class PhoneScreen extends Screen {
             g.text(font, String.format("%d:%02d", seconds / 60, seconds % 60), left + 14, top + 193, GREY, false);
             small(g, left + W - 54, top + 184, 40, "Stop", RED, Music::stop);
         } else {
-            g.centeredText(font, "Pick a disc to play", left + W / 2, top + 188, GREY);
+            g.centeredText(font, "Pick a song to play", left + W / 2, top + 188, GREY);
         }
     }
 
