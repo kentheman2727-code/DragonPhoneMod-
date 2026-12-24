@@ -25,6 +25,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Random;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.Locale;
 
 import java.time.LocalTime;
@@ -45,7 +46,7 @@ public class PhoneScreen extends Screen {
     private static final int SLATE = 0xFF686478;
     private static final int RED = 0xFFD23C46;
 
-    private enum Page {HOME, PEOPLE, CHAT, SETTINGS, CLOCK, COMPASS, LOCK, PICKER, VIEW, GAME, DASH, STORE, SNAKE, HOP, CHESS, WATCH, FEED, COMPOSE, SETUP, MUSIC, ABOUT, CAMERA, GALLERY}
+    private enum Page {HOME, PEOPLE, CHAT, SETTINGS, CLOCK, COMPASS, LOCK, PICKER, VIEW, GAME, DASH, STORE, SNAKE, HOP, CHESS, WATCH, FEED, COMPOSE, SETUP, MUSIC, ABOUT, CAMERA, GALLERY, CALCULATOR, CALENDAR, NOTES, WEATHER, DIALER}
 
     private record Button(int x, int y, int w, int h, Runnable action) {
     }
@@ -69,6 +70,11 @@ public class PhoneScreen extends Screen {
     private int scroll;
     private int left;
     private int top;
+    /** The number typed on the keypad. */
+    private String dialled = "";
+    /** The month the calendar is showing and the day that is picked. */
+    private YearMonth month = YearMonth.now();
+    private LocalDate day = LocalDate.now();
 
     public PhoneScreen() {
         super(Component.literal("Phone"));
@@ -83,15 +89,18 @@ public class PhoneScreen extends Screen {
         input = null;
         if (wantsInput()) {
             input = new EditBox(font, left + 10, top + H - 30, page == Page.CHAT ? W - 40 : W - 20, 16, Component.literal("Type here"));
-            input.setMaxLength(page == Page.CHAT || page == Page.WATCH ? 200 : page == Page.COMPOSE ? 80 : 17);
+            input.setMaxLength(page == Page.CHAT || page == Page.WATCH ? 200 : page == Page.COMPOSE ? 80
+                    : page == Page.NOTES || page == Page.CALENDAR ? 60 : 17);
             input.setHint(Component.literal(page == Page.CHAT ? "Message" : page == Page.WATCH ? "Search or paste a link"
-                    : page == Page.COMPOSE ? "Write a caption" : "Add a name"));
+                    : page == Page.COMPOSE ? "Write a caption" : page == Page.NOTES ? "New note, then Enter"
+                    : page == Page.CALENDAR ? "New event, then Enter" : "Add a name"));
             addRenderableWidget(input);
         }
     }
 
     private boolean wantsInput() {
-        return page == Page.CHAT && !callShowing() || page == Page.COMPOSE || page == Page.WATCH && !Web.available() || page == Page.PEOPLE && PhoneClient.callState == CallState.NONE;
+        return page == Page.CHAT && !callShowing() || page == Page.COMPOSE || page == Page.WATCH && !Web.available() || page == Page.PEOPLE && PhoneClient.callState == CallState.NONE
+                || (page == Page.NOTES || page == Page.CALENDAR) && !callShowing();
     }
 
     @Override
@@ -117,6 +126,10 @@ public class PhoneScreen extends Screen {
         }
         if (next == Page.SETTINGS) settingsTab = 0;
         if (next == Page.PEOPLE) PhoneClient.missed = 0;
+        if (next == Page.CALENDAR) {
+            month = YearMonth.now();
+            day = LocalDate.now();
+        }
         page = next;
         scroll = 0;
         rebuildWidgets();
@@ -221,6 +234,11 @@ public class PhoneScreen extends Screen {
                 case ABOUT -> drawAbout(g);
                 case CAMERA -> drawCamera(g);
                 case GALLERY -> drawGallery(g);
+                case CALCULATOR -> drawCalculator(g);
+                case CALENDAR -> drawCalendar(g);
+                case NOTES -> drawNotes(g);
+                case WEATHER -> drawWeather(g);
+                case DIALER -> drawDialer(g);
             }
         }
 
@@ -248,7 +266,7 @@ public class PhoneScreen extends Screen {
     }
 
     private static final int[] GRID_X = {9, 38, 68, 97};
-    private static final int[] GRID_Y = {66, 100, 134};
+    private static final int[] GRID_Y = {79, 110, 141};
 
     private record Tile(String icon, String label, Runnable action) {
     }
@@ -313,17 +331,15 @@ public class PhoneScreen extends Screen {
 
     private void drawHome(GuiGraphicsExtractor g) {
         if (Prefs.holiday) holidayDecorations(g);
-        bigClock(g, timeText(), left + 12, top + 24);
-        g.text(font, LocalDate.now().format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.ENGLISH)), left + 14, top + 48, 0xFFD0D0DC, false);
-        if (!Prefs.clock24) {
-            g.text(font, LocalTime.now().format(DateTimeFormatter.ofPattern("a", Locale.ENGLISH)), left + 92, top + 38, 0xFFD0D0DC, false);
-        }
-
         List<Tile> tiles = new ArrayList<>();
         tiles.add(new Tile("person", "Contacts", () -> open(Page.PEOPLE)));
         tiles.add(new Tile("compass", "Maps", () -> open(Page.COMPASS)));
         tiles.add(new Tile("music", "Music", () -> open(Page.MUSIC)));
         tiles.add(new Tile("clock", "Clock", () -> open(Page.CLOCK)));
+        tiles.add(new Tile("calculator", "Calculator", () -> open(Page.CALCULATOR)));
+        tiles.add(new Tile("calendar", "Calendar", () -> open(Page.CALENDAR)));
+        tiles.add(new Tile("notes", "Notes", () -> open(Page.NOTES)));
+        tiles.add(new Tile("weather", "Weather", () -> open(Page.WEATHER)));
         tiles.add(new Tile("gear", "Settings", () -> open(Page.SETTINGS)));
         tiles.add(new Tile("about", "About", () -> open(Page.ABOUT)));
         tiles.add(new Tile("store", "App Store", () -> open(Page.STORE)));
@@ -331,9 +347,31 @@ public class PhoneScreen extends Screen {
         for (Apps.Game game : Apps.installedGames()) {
             tiles.add(new Tile(game.icon(), game.name(), () -> open(pageOf(game.id()))));
         }
-        for (int i = 0; i < tiles.size() && i < GRID_X.length * GRID_Y.length; i++) {
-            Tile tile = tiles.get(i);
-            icon(g, tile.icon(), tile.label(), GRID_X[i % GRID_X.length], GRID_Y[i / GRID_X.length], tile.action());
+
+        // scrolling turns the pages; the last page holds the links to real websites
+        int perPage = GRID_X.length * GRID_Y.length;
+        int appPages = (tiles.size() + perPage - 1) / perPage;
+        scroll = Math.max(0, Math.min(scroll, appPages));
+        if (scroll == appPages) {
+            drawRealApps(g);
+        } else {
+            bigClock(g, timeText(), left + 12, top + 22);
+            g.text(font, LocalDate.now().format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.ENGLISH)), left + 14, top + 46, 0xFFD0D0DC, false);
+            if (!Prefs.clock24) {
+                g.text(font, LocalTime.now().format(DateTimeFormatter.ofPattern("a", Locale.ENGLISH)), left + 92, top + 36, 0xFFD0D0DC, false);
+            }
+            drawWidgets(g);
+            for (int i = scroll * perPage; i < tiles.size() && i < (scroll + 1) * perPage; i++) {
+                Tile tile = tiles.get(i);
+                int slot = i % perPage;
+                icon(g, tile.icon(), tile.label(), GRID_X[slot % GRID_X.length], GRID_Y[slot / GRID_X.length], tile.action());
+            }
+        }
+        for (int i = 0; i <= appPages; i++) {
+            int x = W / 2 - (appPages + 1) * 4 + i * 8 + 2;
+            g.fill(left + x, top + 173, left + x + 4, top + 175, i == scroll ? WHITE : 0x60FFFFFF);
+            int target = i;
+            button(left + x - 2, top + 171, 8, 6, () -> scroll = target);
         }
 
         // the dock keeps the everyday apps in reach
@@ -347,7 +385,7 @@ public class PhoneScreen extends Screen {
             }
             default -> round(g, left + 12, top + 178, W - 24, 40, 0xA0101830);
         }
-        icon(g, "call", "Phone", 9, 180, () -> open(Page.PEOPLE));
+        icon(g, "call", "Phone", 9, 180, () -> open(Page.DIALER));
         icon(g, "msg", "Messages", 38, 180, () -> open(Page.PEOPLE));
         icon(g, "camera", "Camera", 68, 180, () -> open(Page.CAMERA));
         icon(g, "photos", "Gallery", 97, 180, () -> {
@@ -362,6 +400,165 @@ public class PhoneScreen extends Screen {
             round(g, left + 53, top + 178, 11, 11, RED);
             g.centeredText(font, String.valueOf(Math.min(unread, 9)), left + 58, top + 180, WHITE);
         }
+    }
+
+    private void drawWidgets(GuiGraphicsExtractor g) {
+        round(g, left + 8, top + 57, 55, 19, 0xD0288CD2);
+        tiny(g, weatherName(), 35, 59, WHITE);
+        tiny(g, dimensionName(), 35, 68, 0xFFDCEBFF);
+        button(left + 8, top + 57, 55, 19, () -> open(Page.WEATHER));
+
+        int unread = PhoneClient.UNREAD.values().stream().mapToInt(Integer::intValue).sum();
+        round(g, left + 67, top + 57, 55, 19, 0xD0E8E8F0);
+        tiny(g, "Messages", 94, 59, 0xFF202030);
+        tiny(g, unread == 0 ? "All read" : unread + " unread", 94, 68, 0xFF505068);
+        button(left + 67, top + 57, 55, 19, () -> open(Page.PEOPLE));
+    }
+
+    private void drawRealApps(GuiGraphicsExtractor g) {
+        heading(g, "Real Apps", 30);
+        link(g, "YouTube", "Y", 0xFFD23C46, 9, "https://www.youtube.com/");
+        link(g, "TikTok", "T", 0xFF202028, 38, "https://www.tiktok.com/");
+        link(g, "Reddit", "R", 0xFFD7822D, 68, "https://www.reddit.com/");
+        link(g, "Discord", "D", 0xFF5865F2, 97, "https://discord.com/app");
+        g.centeredText(font, "Opens in your browser", left + W / 2, top + 92, GREY);
+    }
+
+    private void link(GuiGraphicsExtractor g, String label, String letter, int colour, int x, String address) {
+        round(g, left + x, top + 52, 24, 24, colour);
+        g.centeredText(font, letter, left + x + 12, top + 60, WHITE);
+        tiny(g, label, x + 12, 78, WHITE);
+        button(left + x, top + 52, 24, 24, () -> {
+            Util.getPlatform().openUri(java.net.URI.create(address));
+            PhoneClient.popup("Opening in your browser");
+        });
+    }
+
+    private String weatherName() {
+        if (minecraft.level.isThundering()) return "Storm";
+        return minecraft.level.isRaining() ? "Rain or snow" : "Clear";
+    }
+
+    private void appHeader(GuiGraphicsExtractor g, String name) {
+        small(g, left + 6, top + 19, 18, "<", SLATE, () -> open(Page.HOME));
+        g.text(font, name, left + 30, top + 23, WHITE, false);
+    }
+
+    private void drawWeather(GuiGraphicsExtractor g) {
+        appHeader(g, "Weather");
+        heading(g, weatherName(), 70);
+        g.centeredText(font, dimensionName(), left + W / 2, top + 92, GREY);
+        var pos = minecraft.player.blockPosition();
+        g.centeredText(font, "Height " + pos.getY(), left + W / 2, top + 106, GREY);
+    }
+
+    private void drawCalculator(GuiGraphicsExtractor g) {
+        appHeader(g, "Calculator");
+        round(g, left + 8, top + 40, W - 16, 30, 0xE0141022);
+        String shown = Calculator.shown();
+        g.text(font, shown, left + W - 13 - font.width(shown), top + 51, WHITE, false);
+        String keys = "C~%/789x456-123+0.=";
+        int column = 0;
+        int row = 0;
+        for (char key : keys.toCharArray()) {
+            // zero is twice as wide as the others
+            int span = key == '0' ? 2 : 1;
+            int x = left + 9 + column * 29;
+            int y = top + 76 + row * 27;
+            int width = span * 29 - 3;
+            boolean operator = "/x-+=".indexOf(key) >= 0;
+            round(g, x, y, width, 24, operator ? accent() : "C~%".indexOf(key) >= 0 ? SLATE : 0xF02A2740);
+            g.centeredText(font, key == '~' ? "+/-" : String.valueOf(key), x + width / 2, y + 8, WHITE);
+            button(x, y, width, 24, () -> Calculator.press(key));
+            column += span;
+            if (column >= 4) {
+                column = 0;
+                row++;
+            }
+        }
+    }
+
+    private void drawCalendar(GuiGraphicsExtractor g) {
+        appHeader(g, "Calendar");
+        g.text(font, month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)), left + 8, top + 40, WHITE, false);
+        small(g, left + W - 42, top + 36, 16, "<", SLATE, () -> month = month.minusMonths(1));
+        small(g, left + W - 24, top + 36, 16, ">", SLATE, () -> month = month.plusMonths(1));
+        String[] names = {"S", "M", "T", "W", "T", "F", "S"};
+        for (int i = 0; i < 7; i++) tiny(g, names[i], 13 + i * 17, 55, GREY);
+        int first = month.atDay(1).getDayOfWeek().getValue() % 7;
+        for (int n = 1; n <= month.lengthOfMonth(); n++) {
+            LocalDate date = month.atDay(n);
+            int cell = first + n - 1;
+            int x = 6 + cell % 7 * 17;
+            int y = 63 + cell / 7 * 14;
+            if (date.equals(day)) round(g, left + x, top + y, 15, 13, accent());
+            else if (date.equals(LocalDate.now())) round(g, left + x, top + y, 15, 13, SLATE);
+            tiny(g, String.valueOf(n), x + 8, y + 3, WHITE);
+            if (!Planner.events(date).isEmpty()) g.fill(left + x + 6, top + y + 10, left + x + 9, top + y + 12, 0xFFFFD25A);
+            button(left + x, top + y, 15, 13, () -> {
+                day = date;
+                scroll = 0;
+            });
+        }
+        g.text(font, day.format(DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)), left + 8, top + 149, GREY, false);
+        entries(g, Planner.events(day), 159, 2, "Nothing planned");
+    }
+
+    private void drawNotes(GuiGraphicsExtractor g) {
+        appHeader(g, "Notes");
+        entries(g, Planner.notes(), 40, 8, "No notes yet");
+    }
+
+    /** A scrolling list of notes or events, each with a button to delete it. */
+    private void entries(GuiGraphicsExtractor g, List<Planner.Entry> list, int from, int rows, String empty) {
+        scroll = Math.max(0, Math.min(scroll, list.size() - rows));
+        if (list.isEmpty()) g.centeredText(font, empty, left + W / 2, top + from + 8, GREY);
+        for (int row = 0; row < rows && scroll + row < list.size(); row++) {
+            Planner.Entry entry = list.get(scroll + row);
+            int y = top + from + row * 20;
+            round(g, left + 6, y, W - 12, 18, 0xE0141022);
+            g.text(font, font.plainSubstrByWidth(entry.text(), W - 36), left + 10, y + 5, WHITE, false);
+            small(g, left + W - 24, y + 1, 16, "x", SLATE, () -> Planner.remove(entry));
+        }
+    }
+
+    private void drawDialer(GuiGraphicsExtractor g) {
+        appHeader(g, "Phone");
+        small(g, left + W - 52, top + 19, 46, "Contacts", SLATE, () -> open(Page.PEOPLE));
+        heading(g, dialled.isEmpty() ? "555-...." : dialled, 44);
+        String keys = "123456789<0";
+        for (int i = 0; i < keys.length(); i++) {
+            char key = keys.charAt(i);
+            int x = left + 22 + i % 3 * 30;
+            int y = top + 62 + i / 3 * 27;
+            round(g, x, y, 26, 24, 0xF02A2740);
+            g.centeredText(font, String.valueOf(key), x + 13, y + 8, WHITE);
+            button(x, y, 26, 24, () -> dial(key));
+        }
+        small(g, left + 35, top + 174, 60, "Call", GREEN, this::callDialled);
+        g.centeredText(font, "Yours: " + Prefs.phoneNumber(minecraft.player.getUUID()), left + W / 2, top + 198, GREY);
+    }
+
+    private void dial(char key) {
+        if (key == '<') {
+            if (!dialled.isEmpty()) dialled = dialled.substring(0, dialled.length() - 1);
+            if (dialled.endsWith("-")) dialled = dialled.substring(0, dialled.length() - 1);
+        } else if (dialled.length() < 8) {
+            if (dialled.length() == 3) dialled += "-";
+            dialled += key;
+        }
+    }
+
+    private void callDialled() {
+        for (PlayerInfo info : minecraft.getConnection().getOnlinePlayers()) {
+            String name = info.getProfile().name();
+            if (!name.equals(minecraft.player.getScoreboardName())
+                    && Prefs.phoneNumber(info.getProfile().id()).equals(dialled)) {
+                PhoneClient.send("call", name, "");
+                return;
+            }
+        }
+        PhoneClient.popup("No one has that number");
     }
 
     /** An app with its name under it in small letters. */
@@ -2397,7 +2594,13 @@ public class PhoneScreen extends Screen {
         if (input != null && input.isFocused()
                 && (event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER)) {
             String typed = input.getValue().strip();
-            if (page == Page.CHAT && !typed.isEmpty()) {
+            if (page == Page.NOTES && !typed.isEmpty()) {
+                Planner.addNote(typed);
+                input.setValue("");
+            } else if (page == Page.CALENDAR && !typed.isEmpty()) {
+                Planner.addEvent(day, typed);
+                input.setValue("");
+            } else if (page == Page.CHAT && !typed.isEmpty()) {
                 PhoneClient.send("msg", chatWith, typed);
                 input.setValue("");
             } else if (page == Page.WATCH) {
