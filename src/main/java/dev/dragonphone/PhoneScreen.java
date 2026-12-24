@@ -348,7 +348,7 @@ public class PhoneScreen extends Screen {
             tiles.add(new Tile(game.icon(), game.name(), () -> open(pageOf(game.id()))));
         }
 
-        // scrolling turns the pages; the last page holds the links to real websites
+        // scrolling turns the pages; the last page holds the links you add yourself
         int perPage = GRID_X.length * GRID_Y.length;
         int appPages = (tiles.size() + perPage - 1) / perPage;
         scroll = Math.max(0, Math.min(scroll, appPages));
@@ -417,11 +417,9 @@ public class PhoneScreen extends Screen {
 
     private void drawRealApps(GuiGraphicsExtractor g) {
         heading(g, "Real Apps", 30);
-        link(g, "YouTube", "Y", 0xFFD23C46, 9, "https://www.youtube.com/");
-        link(g, "TikTok", "T", 0xFF202028, 38, "https://www.tiktok.com/");
-        link(g, "Reddit", "R", 0xFFD7822D, 68, "https://www.reddit.com/");
-        link(g, "Discord", "D", 0xFF5865F2, 97, "https://discord.com/app");
-        g.centeredText(font, "Opens in your browser", left + W / 2, top + 92, GREY);
+        // add your own apps here, for example:
+        // link(g, "Name", "N", 0xFF288CD2, 9, "https://example.com/");
+        // the number before the address is how far across it sits: 9, 38, 68 or 97
     }
 
     private void link(GuiGraphicsExtractor g, String label, String letter, int colour, int x, String address) {

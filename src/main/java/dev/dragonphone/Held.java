@@ -2,11 +2,9 @@ package dev.dragonphone;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 
-/** The phone while you keep playing: in your hand on the right, or waiting in its hotbar slot. */
+/** The phone while you keep playing: in your hand on the right. */
 public final class Held {
     /** One phone, so it keeps its page whether it is in your hand or open. */
     private static PhoneScreen phone;
@@ -41,10 +39,7 @@ public final class Held {
         Camera.draw(g);
         if (suppress) return;
         if (client.player == null || (phone != null && client.gui.screen() == phone)) return;
-        if (!out) {
-            slot(g);
-            return;
-        }
+        if (!out) return;
         int width = g.guiWidth();
         int height = g.guiHeight();
         float scale = Math.min(1f, height * 0.68f / 230f);
@@ -84,22 +79,5 @@ public final class Held {
         bobPhase += walked * 9f;
         float wantBob = Mth.clamp(walked * 40f, 0f, 1f) * (float) Math.sin(bobPhase) * 2.5f;
         bob += (wantBob - bob) * 0.3f;
-    }
-
-    /** A slot to the right of the hotbar, like the off hand slot on the left. */
-    private static void slot(GuiGraphicsExtractor g) {
-        int x = g.guiWidth() / 2 + 98;
-        int y = g.guiHeight() - 23;
-        g.fill(x, y, x + 22, y + 22, 0xFF8B8B8B);
-        g.fill(x + 1, y + 1, x + 21, y + 21, 0xC0101014);
-        g.pose().pushMatrix();
-        g.pose().translate(x + 3, y + 3);
-        g.pose().scale(0.5f, 0.5f);
-        g.blit(RenderPipelines.GUI_TEXTURED, Identifier.fromNamespaceAndPath("dragonphone", "textures/item/phone.png"),
-                0, 0, 0, 0, 32, 32, 32, 32);
-        g.pose().popMatrix();
-        // small coloured dots tell you what is new while the phone is put away
-        if (!PhoneClient.UNREAD.isEmpty()) g.fill(x + 15, y + 2, x + 19, y + 6, 0xFF4FA8FF);
-        if (PhoneClient.missed > 0) g.fill(x + 15, y + 8, x + 19, y + 12, 0xFFD23C46);
     }
 }
