@@ -403,23 +403,17 @@ public class PhoneScreen extends Screen {
     }
 
     private void drawWidgets(GuiGraphicsExtractor g) {
-        round(g, left + 8, top + 57, 55, 19, 0xD0288CD2);
-        tiny(g, weatherName(), 35, 59, WHITE);
-        tiny(g, dimensionName(), 35, 68, 0xFFDCEBFF);
-        button(left + 8, top + 57, 55, 19, () -> open(Page.WEATHER));
-
         int unread = PhoneClient.UNREAD.values().stream().mapToInt(Integer::intValue).sum();
-        round(g, left + 67, top + 57, 55, 19, 0xD0E8E8F0);
-        tiny(g, "Messages", 94, 59, 0xFF202030);
-        tiny(g, unread == 0 ? "All read" : unread + " unread", 94, 68, 0xFF505068);
-        button(left + 67, top + 57, 55, 19, () -> open(Page.PEOPLE));
+        round(g, left + 8, top + 57, W - 16, 19, 0xD0E8E8F0);
+        tiny(g, "Messages", W / 2, 59, 0xFF202030);
+        tiny(g, unread == 0 ? "All read" : unread + " unread", W / 2, 68, 0xFF505068);
+        button(left + 8, top + 57, W - 16, 19, () -> open(Page.PEOPLE));
     }
 
     private void drawRealApps(GuiGraphicsExtractor g) {
         heading(g, "Real Apps", 30);
-        // add your own apps here, for example:
-        // link(g, "Name", "N", 0xFF288CD2, 9, "https://example.com/");
-        // the number before the address is how far across it sits: 9, 38, 68 or 97
+        // Add your own apps here, one line each. The last number is where it sits across: 9, 38, 68 or 97.
+        // link(g, "My App", "M", 0xFF288CD2, 9, "https://example.com/");
     }
 
     private void link(GuiGraphicsExtractor g, String label, String letter, int colour, int x, String address) {
