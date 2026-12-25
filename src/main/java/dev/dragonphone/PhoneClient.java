@@ -116,7 +116,7 @@ public class PhoneClient implements ClientModInitializer {
                 }
             }
             while (awayKey.consumeClick()) Held.out = false;
-            if (callState == CallState.RINGING && ringTimer++ % 20 == 0) play(SoundEvents.NOTE_BLOCK_BELL.value(), Prefs.ringVolume / 100f);
+            if (callState == CallState.RINGING && !Prefs.doNotDisturb && ringTimer++ % 20 == 0) playRingtone();
         });
 
         UseItemCallback.EVENT.register((player, level, hand) -> {
@@ -173,14 +173,17 @@ public class PhoneClient implements ClientModInitializer {
         String other = packet.other();
         switch (packet.event()) {
             case "msg" -> {
+                if (!Prefs.allows(other, Prefs.whoMessages)) return;
                 if (packet.text().startsWith(Pictures.MARK)) {
                     Pictures.piece(other, packet.text());
                     return;
                 }
                 chat(other).add(new Message(false, packet.text()));
                 UNREAD.merge(other, 1, Integer::sum);
-                popup("New message from " + other);
-                if (Prefs.messageSound) play(SoundEvents.NOTE_BLOCK_CHIME.value());
+                if (Prefs.messageBanners && !Prefs.doNotDisturb) {
+                    popup(Prefs.previews ? other + ": " + packet.text() : "New message from " + other);
+                    if (Prefs.messageSound) play(SoundEvents.NOTE_BLOCK_CHIME.value());
+                }
             }
             case "photo" -> Pictures.whole(other, packet.text());
             case "feed_item" -> Social.item(other, packet.text());
@@ -238,11 +241,15 @@ public class PhoneClient implements ClientModInitializer {
             }
             case "dialing" -> setCall(CallState.DIALING, other);
             case "ring" -> {
+                if (!Prefs.allows(other, Prefs.whoCalls)) {
+                    send("hangup", "", "");
+                    return;
+                }
                 setCall(CallState.RINGING, other);
                 video = false;
-                if (popOnCall) Held.takeOut();
+                if (popOnCall && !Prefs.doNotDisturb) Held.takeOut();
                 ringTimer = 0;
-                popup(other + " is calling! Press " + openKey.getTranslatedKeyMessage().getString() + " to answer");
+                if (!Prefs.doNotDisturb) popup(other + " is calling! Press " + openKey.getTranslatedKeyMessage().getString() + " to answer");
             }
             case "connected" -> {
                 setCall(CallState.ACTIVE, other);
@@ -250,8 +257,8 @@ public class PhoneClient implements ClientModInitializer {
             }
             case "ended" -> {
                 if (callState == CallState.RINGING) missed++;
+                if (callState != CallState.NONE) popup("Call ended");
                 callState = CallState.NONE;
-                popup("Call ended");
             }
             case "error" -> popup(other + ": " + packet.text());
             default -> {
@@ -375,6 +382,16 @@ public class PhoneClient implements ClientModInitializer {
     private static void setCall(CallState state, String other) {
         callState = state;
         callWith = other;
+    }
+
+    static void playRingtone() {
+        var sound = switch (Prefs.ringtone) {
+            case 1 -> SoundEvents.NOTE_BLOCK_CHIME.value();
+            case 2 -> SoundEvents.NOTE_BLOCK_FLUTE.value();
+            case 3 -> SoundEvents.NOTE_BLOCK_PLING.value();
+            default -> SoundEvents.NOTE_BLOCK_BELL.value();
+        };
+        play(sound, Prefs.ringVolume / 100f);
     }
 
     static void popup(String text) {

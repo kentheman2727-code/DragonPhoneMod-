@@ -42,9 +42,9 @@ public final class Held {
         if (!out) return;
         int width = g.guiWidth();
         int height = g.guiHeight();
-        float scale = Math.min(1f, height * 0.68f / 230f);
+        float scale = Math.min(1f, height * 0.68f / 230f) * Prefs.phoneSize / 100f;
         float rise = 1 - Math.min(1f, (System.currentTimeMillis() - since) / 250f);
-        float x = width - 130 * scale - width * 0.13f;
+        float x = Prefs.leftHand ? width * 0.13f : width - 130 * scale - width * 0.13f;
         float y = height - 230 * scale - height * 0.07f + rise * rise * height;
 
         updateSway(client);

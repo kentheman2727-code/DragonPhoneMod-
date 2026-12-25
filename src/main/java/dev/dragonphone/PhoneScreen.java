@@ -47,7 +47,7 @@ public class PhoneScreen extends Screen {
     private static final int SLATE = 0xFF686478;
     private static final int RED = 0xFFD23C46;
 
-    private enum Page {HOME, PEOPLE, CHAT, SETTINGS, CLOCK, COMPASS, LOCK, PICKER, VIEW, GAME, DASH, STORE, SNAKE, HOP, CHESS, WATCH, FEED, COMPOSE, SETUP, MUSIC, ABOUT, CAMERA, GALLERY, CALCULATOR, CALENDAR, NOTES, WEATHER, DIALER, BROWSER}
+    private enum Page {HOME, PEOPLE, CHAT, SETTINGS, CLOCK, COMPASS, LOCK, PICKER, VIEW, GAME, DASH, STORE, SNAKE, HOP, CHESS, WATCH, FEED, COMPOSE, SETUP, MUSIC, ABOUT, CAMERA, GALLERY, CALCULATOR, CALENDAR, NOTES, WEATHER, DIALER, BROWSER, BLOCKED}
 
     private record Button(int x, int y, int w, int h, Runnable action) {
     }
@@ -61,8 +61,6 @@ public class PhoneScreen extends Screen {
     private float handY;
     private float handScale;
     private String chatWith = "";
-    /** Which part of Settings is showing: 0 is the list. */
-    private int settingsTab;
     private int setupStep;
     private EditBox input;
     private Identifier viewing;
@@ -133,7 +131,6 @@ public class PhoneScreen extends Screen {
             Camera.preview(minecraft);
             Pictures.loadRecent();
         }
-        if (next == Page.SETTINGS) settingsTab = 0;
         if (next == Page.PEOPLE) PhoneClient.missed = 0;
         if (next == Page.CALENDAR) {
             month = YearMonth.now();
@@ -249,6 +246,7 @@ public class PhoneScreen extends Screen {
                 case WEATHER -> drawWeather(g);
                 case DIALER -> drawDialer(g);
                 case BROWSER -> drawBrowser(g);
+                case BLOCKED -> drawBlocked(g);
             }
         }
 
@@ -2072,17 +2070,6 @@ public class PhoneScreen extends Screen {
                 && !(PhoneClient.callState == CallState.ACTIVE && page == Page.CHAT);
     }
 
-    private void settingsOpen(int tab) {
-        if (tab == 5) {
-            open(Page.ABOUT);
-        } else if (tab == 6) {
-            setupStep = 0;
-            open(Page.SETUP);
-        } else {
-            settingsTab = tab;
-        }
-    }
-
     /** A wallpaper picture you can tap to choose. */
     private void wallpaperThumb(GuiGraphicsExtractor g, int index, int x, int y, int width) {
         int height = width * 690 / 390;
@@ -2104,76 +2091,176 @@ public class PhoneScreen extends Screen {
         });
     }
 
+    /** One entry in the settings list: how tall it is and how to draw it at a height. */
+    private record Row(int height, java.util.function.IntConsumer draw) {
+    }
+
+    private static final int LIST_TOP = 36;
+    private static final int LIST_BOTTOM = 221;
+    private static final int CARD = 0xFF1C1E26;
+    private static final int VALUE = 0xFF7FA8FF;
+
+    private void words(GuiGraphicsExtractor g, String text, int x, int y, int colour) {
+        g.text(font, styled(SMALL_FONT, text), left + x, top + y, colour, false);
+    }
+
+    private void wordsRight(GuiGraphicsExtractor g, String text, int y, int colour) {
+        words(g, text, W - 11 - font.width(styled(SMALL_FONT, text)), y, colour);
+    }
+
+    private Row section(GuiGraphicsExtractor g, String name) {
+        return new Row(13, y -> words(g, name, 10, y + 3, 0xFF8A8C98));
+    }
+
+    private Row card(GuiGraphicsExtractor g, String name, Runnable action, java.util.function.IntConsumer end) {
+        return new Row(19, y -> {
+            round(g, left + 6, top + y, W - 12, 17, CARD);
+            words(g, name, 11, y + 4, WHITE);
+            end.accept(y);
+            button(left + 6, top + y, W - 12, 17, () -> {
+                action.run();
+                Prefs.save();
+            });
+        });
+    }
+
+    private Row value(GuiGraphicsExtractor g, String name, String shown, Runnable action) {
+        return card(g, name, action, y -> wordsRight(g, shown, y + 4, VALUE));
+    }
+
+    private Row link(GuiGraphicsExtractor g, String name, Runnable action) {
+        return card(g, name, action, y -> wordsRight(g, ">", y + 4, 0xFF8A8C98));
+    }
+
+    private Row flip(GuiGraphicsExtractor g, String name, boolean on, Runnable action) {
+        return card(g, name, action, y -> {
+            round(g, left + W - 29, top + y + 4, 18, 9, on ? 0xFF22A861 : 0xFFA9ADB8);
+            round(g, left + W - (on ? 19 : 28), top + y + 5, 7, 7, WHITE);
+        });
+    }
+
+    private Row slider(GuiGraphicsExtractor g, String name, int now, int lowest, java.util.function.IntConsumer set) {
+        java.util.function.IntConsumer to = wanted -> {
+            set.accept(Math.max(lowest, Math.min(100, wanted)));
+            Prefs.save();
+        };
+        return new Row(33, y -> {
+            round(g, left + 6, top + y, W - 12, 31, CARD);
+            words(g, name, 11, y + 4, WHITE);
+            wordsRight(g, now + "%", y + 4, VALUE);
+            round(g, left + 11, top + y + 16, 14, 11, 0xFF2C2F3A);
+            words(g, "-", 16, y + 17, WHITE);
+            button(left + 11, top + y + 16, 14, 11, () -> to.accept(now - 5));
+            round(g, left + W - 25, top + y + 16, 14, 11, 0xFF2C2F3A);
+            words(g, "+", W - 21, y + 17, WHITE);
+            button(left + W - 25, top + y + 16, 14, 11, () -> to.accept(now + 5));
+            int from = 30;
+            int length = W - 60;
+            int filled = length * (now - lowest) / (100 - lowest);
+            g.fill(left + from, top + y + 20, left + from + length, top + y + 23, 0xFF2C2F3A);
+            g.fill(left + from, top + y + 20, left + from + filled, top + y + 23, 0xFF2F6BFF);
+            round(g, left + from + filled - 4, top + y + 17, 9, 9, WHITE);
+            for (int i = 0; i < 10; i++) {
+                int wanted = lowest + (100 - lowest) * (i + 1) / 10;
+                button(left + from + i * length / 10, top + y + 16, length / 10, 11, () -> to.accept(wanted));
+            }
+        });
+    }
+
+    /** Draws as many rows as fit, starting from where you have scrolled to. */
+    private void list(GuiGraphicsExtractor g, List<Row> rows) {
+        int last = rows.size();
+        int used = 0;
+        while (last > 0 && used + rows.get(last - 1).height() <= LIST_BOTTOM - LIST_TOP) used += rows.get(--last).height();
+        scroll = Math.max(0, Math.min(scroll, last));
+        int y = LIST_TOP;
+        for (int i = scroll; i < rows.size() && y + rows.get(i).height() <= LIST_BOTTOM; i++) {
+            rows.get(i).draw().accept(y);
+            y += rows.get(i).height();
+        }
+    }
+
     private void drawSettings(GuiGraphicsExtractor g) {
-        if (settingsTab == 0) {
-            g.text(font, "Settings", left + 10, top + 20, WHITE, false);
-            String[] names = {"Appearance", "Sounds", "Notifications", "Shortcut keys", "About", "Replay introduction"};
-            String[] hints = {Prefs.ACCENT_NAMES[Prefs.accent], Prefs.volume + "%", Prefs.banners ? "On" : "Off", PhoneClient.openKeyName(), "", ""};
-            for (int i = 0; i < names.length; i++) {
-                int y = top + 38 + i * 26;
-                round(g, left + 8, y, W - 16, 22, 0xC0141022);
-                g.text(font, names[i], left + 14, y + 7, WHITE, false);
-                if (!hints[i].isEmpty()) g.text(font, hints[i], left + W - 14 - font.width(hints[i]), y + 7, GREY, false);
-                int tab = i + 1;
-                button(left + 8, y, W - 16, 22, () -> settingsOpen(tab));
-            }
-            return;
+        screenFill(g, 20, H - 10, 0xFF0F1014, 0xFF0F1014);
+        smooth(g, SMALL_FONT, "Settings", W / 2, 23, WHITE);
+        List<Row> rows = new ArrayList<>();
+
+        rows.add(section(g, "Notifications"));
+        rows.add(flip(g, "Notifications", Prefs.banners, () -> Prefs.banners = !Prefs.banners));
+        rows.add(flip(g, "Message notifications", Prefs.messageBanners, () -> Prefs.messageBanners = !Prefs.messageBanners));
+        rows.add(flip(g, "Do not disturb", Prefs.doNotDisturb, () -> Prefs.doNotDisturb = !Prefs.doNotDisturb));
+        rows.add(flip(g, "Message previews", Prefs.previews, () -> Prefs.previews = !Prefs.previews));
+
+        rows.add(section(g, "Sound"));
+        rows.add(slider(g, "Volume", Prefs.volume, 0, v -> Prefs.volume = v));
+        rows.add(slider(g, "Ring volume", Prefs.ringVolume, 0, v -> Prefs.ringVolume = v));
+        rows.add(value(g, "Ringtone", Prefs.RINGTONE_NAMES[Prefs.ringtone], () -> {
+            Prefs.ringtone = (Prefs.ringtone + 1) % Prefs.RINGTONE_NAMES.length;
+            PhoneClient.playRingtone();
+        }));
+        rows.add(value(g, "Microphone", VoiceControls.muted() ? "Muted" : "On", VoiceControls::toggleMute));
+        rows.add(value(g, "Speaker", VoiceControls.deafened() ? "Off" : "On", VoiceControls::toggleSpeaker));
+        rows.add(flip(g, "Phone sounds", PhoneClient.sounds, () -> PhoneClient.sounds = !PhoneClient.sounds));
+        rows.add(flip(g, "Message sound", Prefs.messageSound, () -> Prefs.messageSound = !Prefs.messageSound));
+
+        rows.add(section(g, "Look"));
+        rows.add(value(g, "Clock", Prefs.clock24 ? "24-hour" : "AM / PM", () -> Prefs.clock24 = !Prefs.clock24));
+        rows.add(value(g, "Wallpaper", (Wallpaper.chosen + 1) + " of " + Wallpaper.FILES.length,
+                () -> Wallpaper.choose((Wallpaper.chosen + 1) % Wallpaper.FILES.length)));
+        rows.add(value(g, "Accent color", Prefs.ACCENT_NAMES[Prefs.accent], () -> Prefs.accent = (Prefs.accent + 1) % Prefs.ACCENTS.length));
+        rows.add(value(g, "Style", Prefs.STYLE_NAMES[Prefs.style], () -> Prefs.style = (Prefs.style + 1) % Prefs.STYLE_NAMES.length));
+        rows.add(flip(g, "Holiday lights", Prefs.holiday, () -> Prefs.holiday = !Prefs.holiday));
+        rows.add(slider(g, "Phone size", Prefs.phoneSize, 50, v -> Prefs.phoneSize = v));
+
+        rows.add(section(g, "Controls"));
+        rows.add(value(g, "Phone hand", Prefs.leftHand ? "Left" : "Right", () -> Prefs.leftHand = !Prefs.leftHand));
+        rows.add(value(g, "Open key", PhoneClient.openKeyName(), () -> PhoneClient.popup("Change keys in Options, Controls")));
+        rows.add(value(g, "Put away key", PhoneClient.awayKeyName(), () -> PhoneClient.popup("Change keys in Options, Controls")));
+
+        rows.add(section(g, "Phone & Messages"));
+        rows.add(value(g, "Phone number", Prefs.phoneNumber(minecraft.player.getUUID()), () -> {
+        }));
+        rows.add(value(g, "Who can message me", Prefs.WHO_NAMES[Prefs.whoMessages],
+                () -> Prefs.whoMessages = (Prefs.whoMessages + 1) % Prefs.WHO_NAMES.length));
+        rows.add(value(g, "Who can call me", Prefs.WHO_NAMES[Prefs.whoCalls],
+                () -> Prefs.whoCalls = (Prefs.whoCalls + 1) % Prefs.WHO_NAMES.length));
+        rows.add(flip(g, "Open on calls", PhoneClient.popOnCall, () -> PhoneClient.popOnCall = !PhoneClient.popOnCall));
+        rows.add(value(g, "Blocked people", String.valueOf(Prefs.BLOCKED.size()), () -> open(Page.BLOCKED)));
+
+        rows.add(section(g, "Other"));
+        rows.add(link(g, "Fix browser", () -> {
+            Web.close();
+            PhoneClient.popup("Browser restarted");
+        }));
+        rows.add(link(g, "Open photos folder",
+                () -> Util.getPlatform().openFile(new File(minecraft.gameDirectory, "screenshots"))));
+        rows.add(link(g, "Run setup again", () -> {
+            setupStep = 0;
+            open(Page.SETUP);
+        }));
+        rows.add(link(g, "About", () -> open(Page.ABOUT)));
+        list(g, rows);
+    }
+
+    private void drawBlocked(GuiGraphicsExtractor g) {
+        screenFill(g, 20, H - 10, 0xFF0F1014, 0xFF0F1014);
+        small(g, left + 6, top + 19, 18, "<", SLATE, () -> open(Page.SETTINGS));
+        smooth(g, SMALL_FONT, "Blocked people", W / 2 + 6, 23, WHITE);
+        Set<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        names.addAll(Prefs.BLOCKED);
+        names.addAll(Contacts.NAMES);
+        for (PlayerInfo info : minecraft.getConnection().getOnlinePlayers()) names.add(info.getProfile().name());
+        names.remove(minecraft.player.getScoreboardName());
+        List<Row> rows = new ArrayList<>();
+        for (String name : names) {
+            boolean blocked = Prefs.BLOCKED.contains(name);
+            rows.add(value(g, name, blocked ? "Unblock" : "Block", () -> {
+                if (blocked) Prefs.BLOCKED.remove(name);
+                else Prefs.BLOCKED.add(name);
+            }));
         }
-        small(g, left + 6, top + 17, 18, "<", SLATE, () -> settingsTab = 0);
-        switch (settingsTab) {
-            case 1 -> {
-                g.text(font, "Appearance", left + 30, top + 21, WHITE, false);
-                g.text(font, "Accent color", left + 10, top + 42, GREY, false);
-                for (int i = 0; i < Prefs.ACCENTS.length; i++) accentSwatch(g, i, left + 14 + i % 4 * 28, top + 54 + i / 4 * 26, 20);
-                g.text(font, "Wallpaper", left + 10, top + 110, GREY, false);
-                for (int i = 0; i < Wallpaper.FILES.length; i++) wallpaperThumb(g, i, left + 8 + i * 20, top + 122, 18);
-                small(g, left + 10, top + 158, W - 20, "Style: " + Prefs.STYLE_NAMES[Prefs.style], accent(), () -> {
-                    Prefs.style = (Prefs.style + 1) % Prefs.STYLE_NAMES.length;
-                    Prefs.save();
-                });
-                toggle(g, 178, "24-hour clock", Prefs.clock24, () -> Prefs.clock24 = !Prefs.clock24);
-                toggle(g, 198, "Holiday lights", Prefs.holiday, () -> Prefs.holiday = !Prefs.holiday);
-            }
-            case 2 -> {
-                g.text(font, "Sounds", left + 30, top + 21, WHITE, false);
-                g.text(font, "Volume", left + 10, top + 42, GREY, false);
-                small(g, left + 10, top + 54, 24, "-", SLATE, () -> {
-                    Prefs.volume = Math.max(0, Prefs.volume - 10);
-                    Prefs.save();
-                });
-                g.centeredText(font, Prefs.volume + "%", left + W / 2, top + 58, WHITE);
-                small(g, left + W - 34, top + 54, 24, "+", SLATE, () -> {
-                    Prefs.volume = Math.min(100, Prefs.volume + 10);
-                    Prefs.save();
-                });
-                toggle(g, 84, "Phone sounds", PhoneClient.sounds, () -> PhoneClient.sounds = !PhoneClient.sounds);
-                toggle(g, 108, "Message sound", Prefs.messageSound, () -> Prefs.messageSound = !Prefs.messageSound);
-                g.text(font, "Ring volume", left + 10, top + 134, GREY, false);
-                small(g, left + 10, top + 148, 24, "-", SLATE, () -> {
-                    Prefs.ringVolume = Math.max(0, Prefs.ringVolume - 10);
-                    Prefs.save();
-                });
-                g.centeredText(font, Prefs.ringVolume + "%", left + W / 2, top + 152, WHITE);
-                small(g, left + W - 34, top + 148, 24, "+", SLATE, () -> {
-                    Prefs.ringVolume = Math.min(100, Prefs.ringVolume + 10);
-                    Prefs.save();
-                });
-            }
-            case 3 -> {
-                g.text(font, "Notifications", left + 30, top + 21, WHITE, false);
-                toggle(g, 44, "Banners", Prefs.banners, () -> Prefs.banners = !Prefs.banners);
-                toggle(g, 68, "Open on calls", PhoneClient.popOnCall, () -> PhoneClient.popOnCall = !PhoneClient.popOnCall);
-                paragraph(g, "Banners show at the top of your screen when a message or call comes in.", 12, 96, W - 24, GREY);
-            }
-            default -> {
-                g.text(font, "Shortcut keys", left + 30, top + 21, WHITE, false);
-                g.text(font, "Take out, then open", left + 10, top + 44, GREY, false);
-                g.centeredText(font, PhoneClient.openKeyName(), left + W / 2, top + 58, WHITE);
-                g.text(font, "Put away", left + 10, top + 80, GREY, false);
-                g.centeredText(font, PhoneClient.awayKeyName(), left + W / 2, top + 94, WHITE);
-                paragraph(g, "You can change both keys in Options, then Controls, then Key Binds.", 12, 120, W - 24, GREY);
-            }
-        }
+        if (rows.isEmpty()) smooth(g, SMALL_FONT, "No one to block yet", W / 2, 60, GREY);
+        list(g, rows);
     }
 
     private void finishSetup() {

@@ -31,6 +31,27 @@ public final class Prefs {
     /** How loud calls ring, as a share of the main volume. */
     public static int ringVolume = 100;
 
+    public static boolean messageBanners = true;
+    public static boolean doNotDisturb;
+    /** Show what a message says in its banner. */
+    public static boolean previews;
+    public static int ringtone;
+    public static final String[] RINGTONE_NAMES = {"Bell", "Chime", "Flute", "Pling"};
+    /** Who can reach you: 0 everyone, 1 contacts only, 2 nobody. */
+    public static int whoMessages;
+    public static int whoCalls;
+    public static final String[] WHO_NAMES = {"Everyone", "Contacts", "Nobody"};
+    /** Size of the phone while you keep playing, as a percentage. */
+    public static int phoneSize = 100;
+    public static boolean leftHand;
+    public static final java.util.Set<String> BLOCKED = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+
+    /** Whether someone may message or call you, given the matching "who can" setting. */
+    public static boolean allows(String name, int who) {
+        if (BLOCKED.contains(name)) return false;
+        return who == 0 || who == 1 && Contacts.NAMES.contains(name);
+    }
+
     private Prefs() {
     }
 
@@ -71,6 +92,18 @@ public final class Prefs {
         messageSound = Boolean.parseBoolean(values.getProperty("messageSound", "true"));
         volume = Math.max(0, Math.min(100, number(values, "volume", 100)));
         ringVolume = Math.max(0, Math.min(100, number(values, "ringVolume", 100)));
+        messageBanners = Boolean.parseBoolean(values.getProperty("messageBanners", "true"));
+        doNotDisturb = Boolean.parseBoolean(values.getProperty("doNotDisturb", "false"));
+        previews = Boolean.parseBoolean(values.getProperty("previews", "false"));
+        ringtone = Math.floorMod(number(values, "ringtone", 0), RINGTONE_NAMES.length);
+        whoMessages = Math.floorMod(number(values, "whoMessages", 0), WHO_NAMES.length);
+        whoCalls = Math.floorMod(number(values, "whoCalls", 0), WHO_NAMES.length);
+        phoneSize = Math.max(50, Math.min(100, number(values, "phoneSize", 100)));
+        leftHand = Boolean.parseBoolean(values.getProperty("leftHand", "false"));
+        BLOCKED.clear();
+        for (String name : values.getProperty("blocked", "").split(",")) {
+            if (!name.isBlank()) BLOCKED.add(name);
+        }
         PhoneClient.sounds = Boolean.parseBoolean(values.getProperty("sounds", "true"));
         PhoneClient.popOnCall = Boolean.parseBoolean(values.getProperty("popOnCall", "true"));
     }
@@ -86,6 +119,15 @@ public final class Prefs {
         values.setProperty("messageSound", Boolean.toString(messageSound));
         values.setProperty("volume", Integer.toString(volume));
         values.setProperty("ringVolume", Integer.toString(ringVolume));
+        values.setProperty("messageBanners", Boolean.toString(messageBanners));
+        values.setProperty("doNotDisturb", Boolean.toString(doNotDisturb));
+        values.setProperty("previews", Boolean.toString(previews));
+        values.setProperty("ringtone", Integer.toString(ringtone));
+        values.setProperty("whoMessages", Integer.toString(whoMessages));
+        values.setProperty("whoCalls", Integer.toString(whoCalls));
+        values.setProperty("phoneSize", Integer.toString(phoneSize));
+        values.setProperty("leftHand", Boolean.toString(leftHand));
+        values.setProperty("blocked", String.join(",", BLOCKED));
         values.setProperty("sounds", Boolean.toString(PhoneClient.sounds));
         values.setProperty("popOnCall", Boolean.toString(PhoneClient.popOnCall));
         try (Writer out = Files.newBufferedWriter(file())) {
