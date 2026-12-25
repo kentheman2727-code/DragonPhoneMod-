@@ -2,7 +2,7 @@ plugins {
     id 'net.fabricmc.fabric-loom' version '1.17-SNAPSHOT'
 }
 
-version = '1.4.5+26.2'
+version = '1.4.6+26.2'
 group = 'dev.dragonphone'
 
 repositories {
