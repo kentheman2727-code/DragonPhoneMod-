@@ -359,25 +359,21 @@ public class PhoneScreen extends Screen {
             tiles.add(new Tile(game.icon(), game.name(), () -> open(pageOf(game.id()))));
         }
 
-        // scrolling turns the pages; the last page holds the links you add yourself
+        // scrolling turns the pages
         int perPage = GRID_X.length * GRID_Y.length;
         int appPages = (tiles.size() + perPage - 1) / perPage;
-        scroll = Math.max(0, Math.min(scroll, appPages));
-        if (scroll == appPages) {
-            drawRealApps(g);
-        } else {
-            String now = LocalTime.now().format(DateTimeFormatter.ofPattern(Prefs.clock24 ? "H:mm" : "h:mm", Locale.ENGLISH));
-            smooth(g, CLOCK_FONT, now, W / 2, 37, WHITE);
-            smooth(g, SMALL_FONT, LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH)), W / 2, 46, 0xFFE4E4EE);
-            drawWidgets(g);
-            for (int i = scroll * perPage; i < tiles.size() && i < (scroll + 1) * perPage; i++) {
-                Tile tile = tiles.get(i);
-                int slot = i % perPage;
-                icon(g, tile.icon(), tile.label(), GRID_X[slot % GRID_X.length], GRID_Y[slot / GRID_X.length], tile.action());
-            }
+        scroll = Math.max(0, Math.min(scroll, appPages - 1));
+        String now = LocalTime.now().format(DateTimeFormatter.ofPattern(Prefs.clock24 ? "H:mm" : "h:mm", Locale.ENGLISH));
+        smooth(g, CLOCK_FONT, now, W / 2, 37, WHITE);
+        smooth(g, SMALL_FONT, LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH)), W / 2, 46, 0xFFE4E4EE);
+        drawWidgets(g);
+        for (int i = scroll * perPage; i < tiles.size() && i < (scroll + 1) * perPage; i++) {
+            Tile tile = tiles.get(i);
+            int slot = i % perPage;
+            icon(g, tile.icon(), tile.label(), GRID_X[slot % GRID_X.length], GRID_Y[slot / GRID_X.length], tile.action());
         }
-        for (int i = 0; i <= appPages; i++) {
-            int x = W / 2 - (appPages + 1) * 4 + i * 8 + 2;
+        for (int i = 0; i < appPages; i++) {
+            int x = W / 2 - appPages * 4 + i * 8 + 2;
             g.fill(left + x, top + 173, left + x + 4, top + 175, i == scroll ? WHITE : 0x60FFFFFF);
             int target = i;
             button(left + x - 2, top + 171, 8, 6, () -> scroll = target);
@@ -431,22 +427,6 @@ public class PhoneScreen extends Screen {
         tiny(g, "Messages", W / 2, 59, 0xFF202030);
         tiny(g, unread == 0 ? "All read" : unread + " unread", W / 2, 68, 0xFF505068);
         button(left + 8, top + 57, W - 16, 19, () -> open(Page.PEOPLE));
-    }
-
-    private void drawRealApps(GuiGraphicsExtractor g) {
-        heading(g, "Real Apps", 30);
-        // Add your own apps here, one line each. The last number is where it sits across: 9, 38, 68 or 97.
-        // link(g, "My App", "M", 0xFF288CD2, 9, "https://example.com/");
-    }
-
-    private void link(GuiGraphicsExtractor g, String label, String letter, int colour, int x, String address) {
-        round(g, left + x, top + 52, 24, 24, colour);
-        g.centeredText(font, letter, left + x + 12, top + 60, WHITE);
-        tiny(g, label, x + 12, 78, WHITE);
-        button(left + x, top + 52, 24, 24, () -> {
-            Util.getPlatform().openUri(java.net.URI.create(address));
-            PhoneClient.popup("Opening in your browser");
-        });
     }
 
     private String weatherName() {
