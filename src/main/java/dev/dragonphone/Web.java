@@ -11,7 +11,10 @@ import net.minecraft.client.input.MouseButtonEvent;
  * nothing and the phone falls back to opening YouTube in your normal browser.
  */
 public final class Web {
-    public static final String HOME = "https://www.youtube.com/";
+    public static final String YOUTUBE = "https://www.youtube.com/";
+    public static final String GOOGLE = "https://www.google.com/";
+    /** Where the browser starts, and where its Home button goes: it depends on the app that is open. */
+    public static String home = YOUTUBE;
     private static final boolean AVAILABLE = FabricLoader.getInstance().isModLoaded("mcef-modern");
 
     private Web() {
@@ -28,7 +31,7 @@ public final class Web {
 
     public static void show(GuiGraphicsExtractor g, int x, int y, int w, int h) {
         if (!AVAILABLE) return;
-        WebView.ensure(HOME, w * WebView.SCALE, h * WebView.SCALE);
+        WebView.ensure(home, w * WebView.SCALE, h * WebView.SCALE);
         WebView.draw(g, x, y, w, h);
     }
 

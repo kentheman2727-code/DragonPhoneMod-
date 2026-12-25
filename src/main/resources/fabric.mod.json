@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "dragonphone",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "name": "Dragon Phone Mod",
   "description": "Message and voice call your friends.",
   "environment": "*",

@@ -46,7 +46,7 @@ public class PhoneScreen extends Screen {
     private static final int SLATE = 0xFF686478;
     private static final int RED = 0xFFD23C46;
 
-    private enum Page {HOME, PEOPLE, CHAT, SETTINGS, CLOCK, COMPASS, LOCK, PICKER, VIEW, GAME, DASH, STORE, SNAKE, HOP, CHESS, WATCH, FEED, COMPOSE, SETUP, MUSIC, ABOUT, CAMERA, GALLERY, CALCULATOR, CALENDAR, NOTES, WEATHER, DIALER}
+    private enum Page {HOME, PEOPLE, CHAT, SETTINGS, CLOCK, COMPASS, LOCK, PICKER, VIEW, GAME, DASH, STORE, SNAKE, HOP, CHESS, WATCH, FEED, COMPOSE, SETUP, MUSIC, ABOUT, CAMERA, GALLERY, CALCULATOR, CALENDAR, NOTES, WEATHER, DIALER, BROWSER}
 
     private record Button(int x, int y, int w, int h, Runnable action) {
     }
@@ -111,7 +111,9 @@ public class PhoneScreen extends Screen {
     private void open(Page next) {
         zoomPhoto = false;
         dash.release();
-        if (page == Page.WATCH && next != Page.WATCH) Web.close();
+        if (webPage() && next != page) Web.close();
+        if (next == Page.WATCH) Web.home = Web.YOUTUBE;
+        if (next == Page.BROWSER) Web.home = Web.GOOGLE;
         if (next == Page.FEED && page != Page.COMPOSE) Social.refresh();
         if (next == Page.COMPOSE) {
             composeFile = null;
@@ -239,6 +241,7 @@ public class PhoneScreen extends Screen {
                 case NOTES -> drawNotes(g);
                 case WEATHER -> drawWeather(g);
                 case DIALER -> drawDialer(g);
+                case BROWSER -> drawBrowser(g);
             }
         }
 
@@ -340,6 +343,7 @@ public class PhoneScreen extends Screen {
         tiles.add(new Tile("calendar", "Calendar", () -> open(Page.CALENDAR)));
         tiles.add(new Tile("notes", "Notes", () -> open(Page.NOTES)));
         tiles.add(new Tile("weather", "Weather", () -> open(Page.WEATHER)));
+        tiles.add(new Tile("browser", "Browser", () -> open(Page.BROWSER)));
         tiles.add(new Tile("gear", "Settings", () -> open(Page.SETTINGS)));
         tiles.add(new Tile("about", "About", () -> open(Page.ABOUT)));
         tiles.add(new Tile("store", "App Store", () -> open(Page.STORE)));
@@ -1421,8 +1425,31 @@ public class PhoneScreen extends Screen {
             return;
         }
         // the real YouTube, inside the phone
+        drawWeb(g, () -> watch(""));
+    }
+
+    private void drawBrowser(GuiGraphicsExtractor g) {
+        screenFill(g, 20, H - 10, 0xF01A1636, 0xF00C0A1C);
+        if (!Web.available()) {
+            appHeader(g, "Browser");
+            small(g, left + 8, top + 50, W - 16, "Open Google", accent(), () -> {
+                Util.getPlatform().openUri(java.net.URI.create(Web.GOOGLE));
+                PhoneClient.popup("Opening in your browser");
+            });
+            paragraph(g, "To browse right here, install MCEF Modern", 10, 76, W - 20, GREY);
+            return;
+        }
+        drawWeb(g, () -> Util.getPlatform().openUri(java.net.URI.create(Web.GOOGLE)));
+    }
+
+    private boolean webPage() {
+        return page == Page.WATCH || page == Page.BROWSER;
+    }
+
+    /** The buttons and the page of the browser in the phone. */
+    private void drawWeb(GuiGraphicsExtractor g, Runnable outside) {
         small(g, left + 5, top + 20, 22, "<", SLATE, Web::back);
-        small(g, left + 30, top + 20, 34, "Home", SLATE, () -> Web.load(Web.HOME));
+        small(g, left + 30, top + 20, 34, "Home", SLATE, () -> Web.load(Web.home));
         small(g, left + 67, top + 20, 30, "Redo", SLATE, Web::reload);
         small(g, left + 100, top + 20, 25, "Exit", RED, () -> {
             Web.close();
@@ -1434,7 +1461,7 @@ public class PhoneScreen extends Screen {
             g.text(font, "The browser could not", left + 9, top + 44, 0xFFFF8A9A, false);
             g.text(font, "start. The reason:", left + 9, top + 54, 0xFFFF8A9A, false);
             int y = paragraph(g, Web.error(), 9, 68, W - 18, GREY);
-            small(g, left + 9, top + Math.min(y + 6, 150), W - 18, "Open in my browser", RED, () -> watch(""));
+            small(g, left + 9, top + Math.min(y + 6, 150), W - 18, "Open in my browser", RED, outside);
             paragraph(g, "Tell the person who made this mod this message.", 9, Math.min(y + 28, 172), W - 18, GREY);
             return;
         }
@@ -2473,7 +2500,7 @@ public class PhoneScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        if (page == Page.WATCH && Web.ready()) {
+        if (webPage() && Web.ready()) {
             boolean inside = overWeb(event.x(), event.y());
             Web.focus(inside);
             if (inside) {
@@ -2497,7 +2524,7 @@ public class PhoneScreen extends Screen {
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
-        if (page == Page.WATCH && Web.ready()) {
+        if (webPage() && Web.ready()) {
             Web.release(event, (int) (event.x() - left - WEB_X), (int) (event.y() - top - WEB_Y));
         }
         if (event.button() == 0) dash.release();
@@ -2506,7 +2533,7 @@ public class PhoneScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
-        if (page == Page.WATCH && Web.ready() && overWeb(x, y)) {
+        if (webPage() && Web.ready() && overWeb(x, y)) {
             Web.scroll((int) (x - left - WEB_X), (int) (y - top - WEB_Y), vertical);
             return true;
         }
@@ -2516,13 +2543,13 @@ public class PhoneScreen extends Screen {
 
     @Override
     public void mouseMoved(double x, double y) {
-        if (page == Page.WATCH && Web.ready()) Web.move((int) (x - left - WEB_X), (int) (y - top - WEB_Y));
+        if (webPage() && Web.ready()) Web.move((int) (x - left - WEB_X), (int) (y - top - WEB_Y));
         super.mouseMoved(x, y);
     }
 
     @Override
     public boolean charTyped(net.minecraft.client.input.CharacterEvent event) {
-        if (page == Page.WATCH && Web.focused()) {
+        if (webPage() && Web.focused()) {
             Web.type(event);
             return true;
         }
@@ -2531,7 +2558,7 @@ public class PhoneScreen extends Screen {
 
     @Override
     public boolean keyReleased(KeyEvent event) {
-        if (page == Page.WATCH && Web.focused() && event.key() != GLFW.GLFW_KEY_ESCAPE) {
+        if (webPage() && Web.focused() && event.key() != GLFW.GLFW_KEY_ESCAPE) {
             Web.keyUp(event);
             return true;
         }
@@ -2541,7 +2568,7 @@ public class PhoneScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
-        if (page == Page.WATCH && Web.focused() && event.key() != GLFW.GLFW_KEY_ESCAPE) {
+        if (webPage() && Web.focused() && event.key() != GLFW.GLFW_KEY_ESCAPE) {
             Web.keyDown(event);
             return true;
         }
