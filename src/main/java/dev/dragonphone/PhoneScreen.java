@@ -11,6 +11,7 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FontDescription;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.component.ResolvableProfile;
@@ -201,7 +202,7 @@ public class PhoneScreen extends Screen {
             screenFill(g, 150, H, 0xFF0B0B10, 0xFF0B0B10);
         }
         String time = LocalTime.now().format(DateTimeFormatter.ofPattern(Prefs.clock24 ? "H:mm" : "h:mm", Locale.ENGLISH));
-        g.text(font, time, left + 10, top + 8, WHITE, false);
+        g.text(font, styled(SMALL_FONT, time), left + 10, top + 8, WHITE, false);
         // pill in the middle, green with a timer while on a call
         boolean onCall = PhoneClient.callState == CallState.ACTIVE;
         round(g, left + 41, top + 5, 46, 13, onCall ? GREEN : 0xFF050507);
@@ -365,11 +366,9 @@ public class PhoneScreen extends Screen {
         if (scroll == appPages) {
             drawRealApps(g);
         } else {
-            bigClock(g, timeText(), left + 12, top + 22);
-            g.text(font, LocalDate.now().format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.ENGLISH)), left + 14, top + 46, 0xFFD0D0DC, false);
-            if (!Prefs.clock24) {
-                g.text(font, LocalTime.now().format(DateTimeFormatter.ofPattern("a", Locale.ENGLISH)), left + 92, top + 36, 0xFFD0D0DC, false);
-            }
+            String now = LocalTime.now().format(DateTimeFormatter.ofPattern(Prefs.clock24 ? "H:mm" : "h:mm", Locale.ENGLISH));
+            smooth(g, CLOCK_FONT, now, W / 2, 37, WHITE);
+            smooth(g, SMALL_FONT, LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH)), W / 2, 46, 0xFFE4E4EE);
             drawWidgets(g);
             for (int i = scroll * perPage; i < tiles.size() && i < (scroll + 1) * perPage; i++) {
                 Tile tile = tiles.get(i);
@@ -410,6 +409,20 @@ public class PhoneScreen extends Screen {
             round(g, left + 53, top + 178, 11, 11, RED);
             g.centeredText(font, String.valueOf(Math.min(unread, 9)), left + 58, top + 180, WHITE);
         }
+    }
+
+    /** Smooth thin lettering for the top of the phone, in place of the blocky game font. */
+    private static final FontDescription CLOCK_FONT = new FontDescription.Resource(Identifier.fromNamespaceAndPath("dragonphone", "clock"));
+    private static final FontDescription SMALL_FONT = new FontDescription.Resource(Identifier.fromNamespaceAndPath("dragonphone", "smooth"));
+
+    private static Component styled(FontDescription face, String text) {
+        return Component.literal(text).withStyle(style -> style.withFont(face));
+    }
+
+    /** Centred on cx, with no drop shadow. */
+    private void smooth(GuiGraphicsExtractor g, FontDescription face, String text, int cx, int y, int colour) {
+        Component line = styled(face, text);
+        g.text(font, line, left + cx - font.width(line) / 2, top + y, colour, false);
     }
 
     private void drawWidgets(GuiGraphicsExtractor g) {
