@@ -23,8 +23,6 @@ import java.util.concurrent.CompletableFuture;
  * which makes sure that mod is installed first.
  */
 final class WebView {
-    /** The page is drawn this many times bigger than it is on the phone, so text stays readable. */
-    static final int SCALE = 3;
     private static MCEFBrowser browser;
     private static long lastDraw;
     private static boolean focused;
@@ -103,7 +101,7 @@ final class WebView {
     }
 
     private static MouseButtonEvent moved(MouseButtonEvent event, int x, int y) {
-        return new MouseButtonEvent((x) * SCALE, (y) * SCALE, new MouseButtonInfo(event.button(), event.modifiers()));
+        return new MouseButtonEvent((x) * Web.scale, (y) * Web.scale, new MouseButtonInfo(event.button(), event.modifiers()));
     }
 
     static void click(MouseButtonEvent event, boolean doubled, int x, int y) {
@@ -115,11 +113,11 @@ final class WebView {
     }
 
     static void move(int x, int y) {
-        if (browser != null) browser.onMouseMoved(x * SCALE, y * SCALE);
+        if (browser != null) browser.onMouseMoved(x * Web.scale, y * Web.scale);
     }
 
     static void scroll(int x, int y, double amount) {
-        if (browser != null) browser.onMouseScrolled(x * SCALE, y * SCALE, amount);
+        if (browser != null) browser.onMouseScrolled(x * Web.scale, y * Web.scale, amount);
     }
 
     static void keyDown(KeyEvent event) {

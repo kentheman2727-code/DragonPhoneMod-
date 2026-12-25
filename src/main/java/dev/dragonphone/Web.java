@@ -15,6 +15,8 @@ public final class Web {
     public static final String GOOGLE = "https://www.google.com/";
     /** Where the browser starts, and where its Home button goes: it depends on the app that is open. */
     public static String home = YOUTUBE;
+    /** How zoomed out the page is: a bigger number fits more of it on the phone. */
+    public static int scale = 3;
     private static final boolean AVAILABLE = FabricLoader.getInstance().isModLoaded("mcef-modern");
 
     private Web() {
@@ -31,7 +33,7 @@ public final class Web {
 
     public static void show(GuiGraphicsExtractor g, int x, int y, int w, int h) {
         if (!AVAILABLE) return;
-        WebView.ensure(home, w * WebView.SCALE, h * WebView.SCALE);
+        WebView.ensure(home, w * scale, h * scale);
         WebView.draw(g, x, y, w, h);
     }
 

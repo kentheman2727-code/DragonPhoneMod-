@@ -112,8 +112,14 @@ public class PhoneScreen extends Screen {
         zoomPhoto = false;
         dash.release();
         if (webPage() && next != page) Web.close();
-        if (next == Page.WATCH) Web.home = Web.YOUTUBE;
-        if (next == Page.BROWSER) Web.home = Web.GOOGLE;
+        if (next == Page.WATCH) {
+            Web.home = Web.YOUTUBE;
+            Web.scale = 3;
+        }
+        if (next == Page.BROWSER) {
+            Web.home = Web.GOOGLE;
+            Web.scale = 10;
+        }
         if (next == Page.FEED && page != Page.COMPOSE) Social.refresh();
         if (next == Page.COMPOSE) {
             composeFile = null;
